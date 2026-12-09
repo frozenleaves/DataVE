@@ -12,11 +12,20 @@ const HEADER_HEIGHT = 44;
 const OVERSCAN = 12;
 const COLUMN_WIDTH = 160;
 
+export interface ParquetCellEdit {
+  rowNumber: number;
+  columnIndex: number;
+  columnName: string;
+  dataType: string;
+  value: string | null;
+}
+
 interface ParquetViewerProps {
   info: FileInfo;
   data: ParquetRows | null;
   loading: boolean;
   onRangeChange: (startRow: number, count: number) => void;
+  onEditCell: (cell: ParquetCellEdit) => void;
 }
 
 export function ParquetViewer({
@@ -24,6 +33,7 @@ export function ParquetViewer({
   data,
   loading,
   onRangeChange,
+  onEditCell,
 }: ParquetViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const animationFrameRef = useRef<number | null>(null);
@@ -135,6 +145,15 @@ export function ParquetViewer({
                     key={`${rowNumber}-${column.name}`}
                     onClick={() =>
                       setSelected({ row: rowNumber, column: columnIndex })
+                    }
+                    onDoubleClick={() =>
+                      onEditCell({
+                        rowNumber,
+                        columnIndex,
+                        columnName: column.name,
+                        dataType: column.data_type,
+                        value: cell,
+                      })
                     }
                     title={cell ?? "null"}
                   >

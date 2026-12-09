@@ -40,8 +40,13 @@
   page/row-group LRU cache.
 - The table is virtualized; rows outside the viewport are never sent to the
   WebView.
-- Edit overlay keyed by row group, row index and column.
-- Save will rewrite a new Parquet file and apply the overlay while streaming.
+- Edit overlay keyed by global row and column; values are validated with Arrow
+  casts before they enter the overlay.
+- Undo/redo stores the previous overlay state and the replacement value.
+- Save currently streams all batches through `ArrowWriter`, applies the overlay,
+  fsyncs the temporary file and atomically replaces the target.
+- Next: byte-level passthrough for untouched row groups, then column projection
+  and predicate pushdown.
 
 ## Memory governance
 

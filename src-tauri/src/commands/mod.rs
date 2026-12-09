@@ -33,7 +33,7 @@ fn get_document(state: &AppState, session_id: &str) -> Result<SharedDocument, St
 fn get_parquet_document(
     state: &AppState,
     session_id: &str,
-) -> Result<Arc<ParquetDocument>, String> {
+) -> Result<Arc<Mutex<ParquetDocument>>, String> {
     state
         .parquet_sessions
         .lock()
@@ -79,7 +79,7 @@ pub async fn open_parquet(path: String, state: State<'_, AppState>) -> Result<Fi
         .parquet_sessions
         .lock()
         .map_err(|_| "session manager poisoned".to_string())?;
-    sessions.insert(session_id, Arc::new(document));
+    sessions.insert(session_id, Arc::new(Mutex::new(document)));
     Ok(info)
 }
 
@@ -92,9 +92,89 @@ pub async fn request_parquet_rows(
 ) -> Result<ParquetRows, String> {
     let document = get_parquet_document(&state, &session_id)?;
     tauri::async_runtime::spawn_blocking(move || {
+        let document = document
+            .lock()
+            .map_err(|_| "document lock poisoned".to_string())?;
         document
             .rows(session_id, start_row, count)
             .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn edit_parquet_cell(
+    session_id: String,
+    row_number: u64,
+    column: usize,
+    value: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<FileInfo, String> {
+    let document = get_parquet_document(&state, &session_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut document = document
+            .lock()
+            .map_err(|_| "document lock poisoned".to_string())?;
+        document
+            .set_cell(row_number, column, value)
+            .map_err(|error| error.to_string())?;
+        Ok::<FileInfo, String>(document.info(session_id))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn undo_parquet(
+    session_id: String,
+    state: State<'_, AppState>,
+) -> Result<FileInfo, String> {
+    let document = get_parquet_document(&state, &session_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut document = document
+            .lock()
+            .map_err(|_| "document lock poisoned".to_string())?;
+        document.undo().map_err(|error| error.to_string())?;
+        Ok::<FileInfo, String>(document.info(session_id))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn redo_parquet(
+    session_id: String,
+    state: State<'_, AppState>,
+) -> Result<FileInfo, String> {
+    let document = get_parquet_document(&state, &session_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut document = document
+            .lock()
+            .map_err(|_| "document lock poisoned".to_string())?;
+        document.redo().map_err(|error| error.to_string())?;
+        Ok::<FileInfo, String>(document.info(session_id))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_parquet(
+    session_id: String,
+    target_path: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<SaveResult, String> {
+    let document = get_parquet_document(&state, &session_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut document = document
+            .lock()
+            .map_err(|_| "document lock poisoned".to_string())?;
+        let mut result = document
+            .save(target_path.map(PathBuf::from))
+            .map_err(|error| error.to_string())?;
+        result.session_id = session_id;
+        Ok::<SaveResult, String>(result)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -115,15 +195,29 @@ pub async fn get_session_info(
     session_id: String,
     state: State<'_, AppState>,
 ) -> Result<FileInfo, String> {
-    let document = get_document(&state, &session_id)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let document = document
-            .lock()
-            .map_err(|_| "document lock poisoned".to_string())?;
-        Ok::<FileInfo, String>(document.info(session_id))
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    if let Ok(document) = get_document(&state, &session_id) {
+        return tauri::async_runtime::spawn_blocking(move || {
+            let document = document
+                .lock()
+                .map_err(|_| "document lock poisoned".to_string())?;
+            Ok::<FileInfo, String>(document.info(session_id))
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+
+    if let Ok(document) = get_parquet_document(&state, &session_id) {
+        return tauri::async_runtime::spawn_blocking(move || {
+            let document = document
+                .lock()
+                .map_err(|_| "document lock poisoned".to_string())?;
+            Ok::<FileInfo, String>(document.info(session_id))
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+
+    Err(format!("unknown session: {session_id}"))
 }
 
 #[tauri::command]

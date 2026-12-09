@@ -42,6 +42,31 @@ export const requestParquetRows = (
     count,
   });
 
+export const editParquetCell = (
+  sessionId: string,
+  rowNumber: number,
+  column: number,
+  value: string | null,
+) =>
+  invoke<FileInfo>("edit_parquet_cell", {
+    sessionId,
+    rowNumber,
+    column,
+    value,
+  });
+
+export const undoParquet = (sessionId: string) =>
+  invoke<FileInfo>("undo_parquet", { sessionId });
+
+export const redoParquet = (sessionId: string) =>
+  invoke<FileInfo>("redo_parquet", { sessionId });
+
+export const saveParquet = (sessionId: string, targetPath?: string) =>
+  invoke<SaveResult>("save_parquet", {
+    sessionId,
+    targetPath: targetPath ?? null,
+  });
+
 export const toggleFold = (sessionId: string, lineNumber: number) =>
   invoke<FileInfo>("toggle_fold", {
     sessionId,

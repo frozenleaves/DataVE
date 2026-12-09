@@ -732,6 +732,31 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 
+.cell-editor-input-wrap {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  padding: 10px 12px;
+  background: #ffffff;
+}
+
+.cell-editor-input-wrap input {
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--text);
+  background: #ffffff;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.cell-editor-input-wrap input:focus {
+  outline: none;
+  border-color: #9bbcf0;
+}
+
 .record-editor textarea {
   min-height: 0;
   flex: 1;

@@ -1,3 +1,4 @@
+mod fs_util;
 mod jsonl;
 mod parquet;
 mod protocol;

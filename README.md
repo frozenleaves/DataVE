@@ -14,10 +14,13 @@ The current milestone implements the first vertical slice:
 - Streaming full-file search with result navigation
 - Line edit/delete for both formats; append for JSONL
 - Streaming save to a temporary file followed by atomic replacement
-- Read-only Parquet table view with footer/schema/row-group metadata loading
+- Parquet table view with footer/schema/row-group metadata loading
 - Parquet virtual scrolling across row groups
+- Parquet cell edit overlay with undo/redo and streaming rewrite save
+- Atomic replace for text and Parquet saves
 
-Parquet cell editing and copy-on-write save are planned for a subsequent milestone.
+Parquet row-group passthrough, column projection and filtering are the next
+optimization milestones.
 
 ## UI
 
@@ -27,6 +30,7 @@ Parquet cell editing and copy-on-write save are planned for a subsequent milesto
 - JSON fold arrows in the gutter collapse object/array ranges
 - Double-click a line to edit or delete it
 - Parquet files open as a virtualized table with schema type headers
+- Double-click a Parquet cell to edit it; blank input means `null`
 - `Ctrl+F` opens the find bar; `F3` / `Shift+F3` moves between hits
 
 ## Architecture
@@ -42,6 +46,7 @@ Rust core
   ├─ edit overlay + undo/redo
   ├─ viewport queries
   ├─ Parquet footer/schema/row-group index
+  ├─ Parquet cell overlay + undo/redo
   └─ streaming atomic save
 ```
 
@@ -80,7 +85,8 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 - JSON editing is currently line-level; minified-JSON virtualization is not implemented yet.
 - JSON folding covers container depths up to 8 and is disabled while the document has unsaved edits.
 - Lines longer than 64 KiB are shown as truncated previews and are not inline-editable yet.
-- Parquet is currently read-only; editing will use a copy-on-write rewrite, not an in-place update.
-- The Parquet MVP decodes all columns of the visible row groups; column projection and filtering are next.
+- Parquet saves currently rewrite and re-encode the whole file; unmodified row-group byte passthrough is next.
+- The Parquet reader decodes all columns of the visible row groups; column projection and filtering are next.
+- Parquet editing supports scalar cast-compatible column types; nested/list columns are not editable yet.
 
 See [docs/architecture.md](docs/architecture.md) for the target design.

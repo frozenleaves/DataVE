@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { CellEditor } from "./components/CellEditor";
 import { FindBar } from "./components/FindBar";
 import { JsonlViewer } from "./components/JsonlViewer";
 import { MenuBar, type MenuDefinition } from "./components/MenuBar";
-import { ParquetViewer } from "./components/ParquetViewer";
+import {
+  ParquetViewer,
+  type ParquetCellEdit,
+} from "./components/ParquetViewer";
 import { RecordEditor } from "./components/RecordEditor";
 import { Sidebar } from "./components/Sidebar";
 import {
@@ -12,18 +16,22 @@ import {
   closeSession,
   deleteLine,
   editLine,
+  editParquetCell,
   getSessionInfo,
   openJson,
   openJsonl,
   openParquet,
   redo,
+  redoParquet,
   requestParquetRows,
   requestViewport,
   revealLine,
+  saveParquet,
   saveSession,
   searchJsonl,
   toggleFold,
   undo,
+  undoParquet,
 } from "./lib/api";
 import { filePathName, formatBytes, lineCountLabel } from "./lib/format";
 import type {
@@ -60,6 +68,9 @@ export default function App() {
   const [status, setStatus] = useState("就绪");
   const [selectedLine, setSelectedLine] = useState<ViewportLine | null>(null);
   const [editingLine, setEditingLine] = useState<ViewportLine | null>(null);
+  const [editingCell, setEditingCell] = useState<ParquetCellEdit | null>(null);
+  const [cellText, setCellText] = useState("");
+  const [cellError, setCellError] = useState<string | null>(null);
   const [editorMode, setEditorMode] = useState<"edit" | "append" | null>(null);
   const [editText, setEditText] = useState("");
   const [editorError, setEditorError] = useState<string | null>(null);
@@ -193,6 +204,7 @@ export default function App() {
     setParquetRows(null);
     setSelectedLine(null);
     setEditingLine(null);
+    setEditingCell(null);
     setEditorMode(null);
     setFindOpen(false);
     setFindResults(null);
@@ -293,6 +305,7 @@ export default function App() {
         setParquetRows(null);
         setSelectedLine(null);
         setEditingLine(null);
+        setEditingCell(null);
         setEditorMode(null);
         setFindOpen(false);
         setFindResults(null);
@@ -322,6 +335,38 @@ export default function App() {
     setEditorMode("append");
     setEditText("");
     setEditorError(null);
+  }
+
+  function openCellEditor(cell: ParquetCellEdit) {
+    setEditingCell(cell);
+    setCellText(cell.value ?? "");
+    setCellError(null);
+  }
+
+  async function saveCell() {
+    const info = activeInfo;
+    if (!info || !editingCell || info.format !== "parquet") return;
+    setBusy(true);
+    setCellError(null);
+    try {
+      const latest = await editParquetCell(
+        info.session_id,
+        editingCell.rowNumber,
+        editingCell.columnIndex,
+        cellText === "" ? null : cellText,
+      );
+      updateFile(latest);
+      await loadViewport(parquetRows?.start_row ?? 1, 120, info.session_id);
+      setStatus(
+        `已更新第 ${editingCell.rowNumber} 行 · ${editingCell.columnName}`,
+      );
+      setEditingCell(null);
+      setCellText("");
+    } catch (reason) {
+      setCellError(String(reason));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function saveEditor() {
@@ -449,15 +494,21 @@ export default function App() {
     const info = filesRef.current.find(
       (file) => file.session_id === activeIdRef.current,
     );
-    if (!info || !info.index_complete || info.format === "parquet") return;
+    if (!info || !info.index_complete) return;
+    const isParquet = info.format === "parquet";
 
     setBusy(true);
     setError(null);
     try {
-      const result = await saveSession(info.session_id, targetPath);
+      const result = isParquet
+        ? await saveParquet(info.session_id, targetPath)
+        : await saveSession(info.session_id, targetPath);
       const latest = await getSessionInfo(info.session_id);
       updateFile(latest);
-      await loadViewport(viewport?.start_visual ?? 1, 120, info.session_id);
+      const start = isParquet
+        ? (parquetRows?.start_row ?? 1)
+        : (viewport?.start_visual ?? 1);
+      await loadViewport(start, 120, info.session_id);
       setStatus(`已保存 ${filePathName(result.path)}`);
     } catch (reason) {
       setError(String(reason));
@@ -468,7 +519,7 @@ export default function App() {
 
   async function handleSaveAs() {
     const info = activeInfo;
-    if (!info || info.format === "parquet") return;
+    if (!info) return;
     try {
       const target = await save({
         defaultPath: info.path,
@@ -501,12 +552,18 @@ export default function App() {
 
   async function handleUndo() {
     const info = activeInfo;
-    if (!info || !info.index_complete || info.format === "parquet") return;
+    if (!info || !info.index_complete) return;
     setBusy(true);
     setError(null);
     try {
-      await undo(info.session_id);
-      await refreshAfterHistory();
+      if (info.format === "parquet") {
+        const latest = await undoParquet(info.session_id);
+        updateFile(latest);
+        await loadViewport(parquetRows?.start_row ?? 1, 120, info.session_id);
+      } else {
+        await undo(info.session_id);
+        await refreshAfterHistory();
+      }
       setStatus("已撤销");
     } catch (reason) {
       setError(String(reason));
@@ -517,12 +574,18 @@ export default function App() {
 
   async function handleRedo() {
     const info = activeInfo;
-    if (!info || !info.index_complete || info.format === "parquet") return;
+    if (!info || !info.index_complete) return;
     setBusy(true);
     setError(null);
     try {
-      await redo(info.session_id);
-      await refreshAfterHistory();
+      if (info.format === "parquet") {
+        const latest = await redoParquet(info.session_id);
+        updateFile(latest);
+        await loadViewport(parquetRows?.start_row ?? 1, 120, info.session_id);
+      } else {
+        await redo(info.session_id);
+        await refreshAfterHistory();
+      }
       setStatus("已重做");
     } catch (reason) {
       setError(String(reason));
@@ -696,7 +759,11 @@ export default function App() {
           findNext();
         }
       } else if (event.key === "Escape") {
-        if (editorMode) {
+        if (editingCell) {
+          setEditingCell(null);
+          setCellText("");
+          setCellError(null);
+        } else if (editorMode) {
           setEditorMode(null);
           setEditingLine(null);
         } else if (findOpen) {
@@ -713,16 +780,13 @@ export default function App() {
   const canSave =
     Boolean(activeInfo?.dirty) &&
     Boolean(activeInfo?.index_complete) &&
-    !isParquet &&
     !busy;
   const canUndo =
     Boolean(activeInfo?.index_complete) &&
-    !isParquet &&
     (activeInfo?.undo_depth ?? 0) > 0 &&
     !busy;
   const canRedo =
     Boolean(activeInfo?.index_complete) &&
-    !isParquet &&
     (activeInfo?.redo_depth ?? 0) > 0 &&
     !busy;
   const highlightLine =
@@ -750,8 +814,7 @@ export default function App() {
           label: "另存为…",
           shortcut: "Ctrl+Shift+S",
           onSelect: () => void handleSaveAs(),
-          disabled:
-            !activeInfo || !activeInfo.index_complete || isParquet || busy,
+          disabled: !activeInfo || !activeInfo.index_complete || busy,
         },
         "separator",
         {
@@ -878,14 +941,38 @@ export default function App() {
 
           {activeInfo ? (
             activeInfo.format === "parquet" ? (
-              <div className="viewer-container">
-                <ParquetViewer
-                  info={activeInfo}
-                  data={parquetRows}
-                  loading={loading}
-                  onRangeChange={handleRangeChange}
-                />
-              </div>
+              <>
+                <div className="viewer-container">
+                  <ParquetViewer
+                    info={activeInfo}
+                    data={parquetRows}
+                    loading={loading}
+                    onRangeChange={handleRangeChange}
+                    onEditCell={openCellEditor}
+                  />
+                </div>
+
+                {editingCell && (
+                  <CellEditor
+                    rowNumber={editingCell.rowNumber}
+                    columnName={editingCell.columnName}
+                    dataType={editingCell.dataType}
+                    value={cellText}
+                    busy={busy}
+                    error={cellError}
+                    onValueChange={(value) => {
+                      setCellText(value);
+                      if (cellError) setCellError(null);
+                    }}
+                    onSave={() => void saveCell()}
+                    onClose={() => {
+                      setEditingCell(null);
+                      setCellText("");
+                      setCellError(null);
+                    }}
+                  />
+                )}
+              </>
             ) : (
               <>
                 <div className="viewer-container">
@@ -966,19 +1053,9 @@ export default function App() {
         {loading && <span className="status-muted">载入中…</span>}
         {activeInfo && (
           <span
-            className={
-              activeInfo.format === "parquet"
-                ? "status-muted"
-                : activeInfo.dirty
-                  ? "status-dirty"
-                  : "status-saved"
-            }
+            className={activeInfo.dirty ? "status-dirty" : "status-saved"}
           >
-            {activeInfo.format === "parquet"
-              ? "只读"
-              : activeInfo.dirty
-                ? "已修改"
-                : "已保存"}
+            {activeInfo.dirty ? "已修改" : "已保存"}
           </span>
         )}
         <span className="status-muted">{status}</span>

@@ -1,12 +1,19 @@
-use crate::core::protocol::{FileInfo, ParquetColumn, ParquetRowGroup, ParquetRows};
-use arrow::array::Array;
-use arrow::datatypes::Schema;
+use crate::core::fs_util::atomic_replace;
+use crate::core::protocol::{FileInfo, ParquetColumn, ParquetRowGroup, ParquetRows, SaveResult};
+use arrow::array::{Array, ArrayRef, StringArray};
+use arrow::compute::cast;
+use arrow::datatypes::{DataType, Schema};
+use arrow::record_batch::RecordBatch;
 use arrow::util::display::{ArrayFormatter, FormatOptions};
+use parquet::arrow::ArrowWriter;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::file::metadata::ParquetMetaData;
-use std::fs::File;
-use std::path::PathBuf;
+use parquet::file::properties::WriterProperties;
+use std::collections::BTreeMap;
+use std::fs::{File, OpenOptions};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -19,6 +26,16 @@ pub enum ParquetCoreError {
     Arrow(#[from] arrow::error::ArrowError),
     #[error("row number out of range: {0}")]
     RowOutOfRange(u64),
+    #[error("invalid cell value: {0}")]
+    InvalidCell(String),
+}
+
+#[derive(Debug, Clone)]
+struct ParquetEdit {
+    row: u64,
+    column: usize,
+    previous: Option<Option<String>>,
+    next: Option<String>,
 }
 
 pub struct ParquetDocument {
@@ -27,6 +44,11 @@ pub struct ParquetDocument {
     schema: Arc<Schema>,
     metadata: Arc<ParquetMetaData>,
     row_group_starts: Vec<u64>,
+    overlay: BTreeMap<u64, BTreeMap<usize, Option<String>>>,
+    undo: Vec<ParquetEdit>,
+    redo: Vec<ParquetEdit>,
+    version: u64,
+    dirty: bool,
 }
 
 impl ParquetDocument {
@@ -52,6 +74,11 @@ impl ParquetDocument {
             schema,
             metadata,
             row_group_starts,
+            overlay: BTreeMap::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            version: 0,
+            dirty: false,
         })
     }
 
@@ -90,16 +117,16 @@ impl ParquetDocument {
             path: self.path.to_string_lossy().into_owned(),
             format: "parquet".to_string(),
             file_size: self.file_size,
-            version: 0,
+            version: self.version,
             indexed_lines: total_rows,
             total_lines: Some(total_rows),
             visual_lines: total_rows,
             folds_ready: false,
             index_complete: true,
             index_progress: 1.0,
-            dirty: false,
-            undo_depth: 0,
-            redo_depth: 0,
+            dirty: self.dirty,
+            undo_depth: self.undo.len() as u64,
+            redo_depth: self.redo.len() as u64,
             columns: Some(columns),
             row_groups: Some(row_groups),
         }
@@ -140,6 +167,7 @@ impl ParquetDocument {
                 .with_row_groups(vec![row_group_index])
                 .with_batch_size(256);
             let reader = builder.build()?;
+            let group_start = self.row_group_starts[row_group_index];
 
             let mut row_in_group = 0u64;
             for batch in reader {
@@ -158,9 +186,18 @@ impl ParquetDocument {
                         continue;
                     }
 
+                    let global_row = group_start + row_in_group;
                     let mut cells = Vec::with_capacity(batch.num_columns());
-                    for (column, formatter) in batch.columns().iter().zip(&formatters) {
-                        if column.is_null(row_index) {
+                    for (column_index, (column, formatter)) in
+                        batch.columns().iter().zip(&formatters).enumerate()
+                    {
+                        if let Some(value) = self
+                            .overlay
+                            .get(&global_row)
+                            .and_then(|row| row.get(&column_index))
+                        {
+                            cells.push(value.clone());
+                        } else if column.is_null(row_index) {
                             cells.push(None);
                         } else {
                             cells.push(Some(formatter.value(row_index).to_string()));
@@ -190,6 +227,240 @@ impl ParquetDocument {
             rows,
         })
     }
+
+    pub fn set_cell(
+        &mut self,
+        row_number: u64,
+        column: usize,
+        value: Option<String>,
+    ) -> Result<(), ParquetCoreError> {
+        let total_rows = self.total_rows();
+        if row_number == 0 || row_number > total_rows {
+            return Err(ParquetCoreError::RowOutOfRange(row_number));
+        }
+        let data_type = self
+            .schema
+            .fields()
+            .get(column)
+            .ok_or_else(|| ParquetCoreError::InvalidCell(format!("column {column} out of range")))?
+            .data_type()
+            .clone();
+        validate_cell_value(&data_type, value.as_deref())?;
+
+        let row = row_number - 1;
+        let previous = self
+            .overlay
+            .get(&row)
+            .and_then(|cells| cells.get(&column))
+            .cloned();
+        let next = value.clone();
+        self.overlay.entry(row).or_default().insert(column, value);
+        self.undo.push(ParquetEdit {
+            row,
+            column,
+            previous,
+            next,
+        });
+        self.redo.clear();
+        self.version = self.version.saturating_add(1);
+        self.dirty = true;
+        Ok(())
+    }
+
+    pub fn undo(&mut self) -> Result<u64, ParquetCoreError> {
+        let edit = self
+            .undo
+            .pop()
+            .ok_or_else(|| ParquetCoreError::InvalidCell("nothing to undo".to_string()))?;
+        match &edit.previous {
+            Some(previous) => {
+                self.overlay
+                    .entry(edit.row)
+                    .or_default()
+                    .insert(edit.column, previous.clone());
+            }
+            None => {
+                if let Some(cells) = self.overlay.get_mut(&edit.row) {
+                    cells.remove(&edit.column);
+                    if cells.is_empty() {
+                        self.overlay.remove(&edit.row);
+                    }
+                }
+            }
+        }
+        self.redo.push(edit);
+        self.version = self.version.saturating_add(1);
+        self.dirty = !self.overlay.is_empty();
+        Ok(self.version)
+    }
+
+    pub fn redo(&mut self) -> Result<u64, ParquetCoreError> {
+        let edit = self
+            .redo
+            .pop()
+            .ok_or_else(|| ParquetCoreError::InvalidCell("nothing to redo".to_string()))?;
+        self.overlay
+            .entry(edit.row)
+            .or_default()
+            .insert(edit.column, edit.next.clone());
+        self.undo.push(edit);
+        self.version = self.version.saturating_add(1);
+        self.dirty = true;
+        Ok(self.version)
+    }
+
+    pub fn save(&mut self, target: Option<PathBuf>) -> Result<SaveResult, ParquetCoreError> {
+        let target = target.unwrap_or_else(|| self.path.clone());
+        let parent = target.parent().ok_or_else(|| {
+            ParquetCoreError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "target path has no parent directory",
+            ))
+        })?;
+        let file_name = target
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("datave");
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let temp_path = parent.join(format!(
+            ".{}.datave-{}-{}.parquet.tmp",
+            file_name,
+            std::process::id(),
+            nonce
+        ));
+
+        if let Err(error) = self.rewrite_to(&temp_path) {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(error);
+        }
+
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&temp_path)?
+            .sync_all()?;
+        atomic_replace(&temp_path, &target)?;
+
+        let reopened = ParquetDocument::open(&target)?;
+        self.path = target.clone();
+        self.file_size = reopened.file_size;
+        self.schema = reopened.schema;
+        self.metadata = reopened.metadata;
+        self.row_group_starts = reopened.row_group_starts;
+        self.overlay.clear();
+        self.undo.clear();
+        self.redo.clear();
+        self.dirty = false;
+
+        Ok(SaveResult {
+            session_id: String::new(),
+            path: target.to_string_lossy().into_owned(),
+            file_size: self.file_size,
+            version: self.version,
+        })
+    }
+
+    fn rewrite_to(&self, temp_path: &Path) -> Result<(), ParquetCoreError> {
+        let source = File::open(&self.path)?;
+        let builder = ParquetRecordBatchReaderBuilder::try_new(source)?.with_batch_size(4_096);
+        let reader = builder.build()?;
+
+        let compression = self
+            .metadata
+            .row_groups()
+            .first()
+            .and_then(|row_group| row_group.columns().first())
+            .map(|column| column.compression())
+            .unwrap_or(parquet::basic::Compression::SNAPPY);
+        let row_group_rows = self
+            .metadata
+            .row_groups()
+            .first()
+            .map(|row_group| row_group.num_rows() as usize)
+            .filter(|rows| *rows > 0);
+        let mut properties = WriterProperties::builder().set_compression(compression);
+        if let Some(rows) = row_group_rows {
+            properties = properties.set_max_row_group_row_count(Some(rows));
+        }
+        let properties = properties.build();
+        let temp_file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(temp_path)?;
+        let mut writer = ArrowWriter::try_new(temp_file, self.schema.clone(), Some(properties))?;
+
+        let mut global_row = 0u64;
+        for batch in reader {
+            let batch = batch?;
+            let row_count = batch.num_rows() as u64;
+            let mut arrays: Vec<ArrayRef> = batch.columns().to_vec();
+
+            for (column_index, array) in arrays.iter_mut().enumerate() {
+                let has_edits = self
+                    .overlay
+                    .range(global_row..global_row + row_count)
+                    .any(|(_, cells)| cells.contains_key(&column_index));
+                if !has_edits {
+                    continue;
+                }
+
+                let original_type = self.schema.field(column_index).data_type().clone();
+                let strings = cast(array.as_ref(), &DataType::Utf8)?;
+                let strings = strings
+                    .as_any()
+                    .downcast_ref::<StringArray>()
+                    .ok_or_else(|| {
+                        ParquetCoreError::InvalidCell(format!(
+                            "column {column_index} cannot be edited as text"
+                        ))
+                    })?;
+                let mut values: Vec<Option<String>> = strings
+                    .iter()
+                    .map(|value| value.map(str::to_string))
+                    .collect();
+
+                for (row_offset, value_slot) in values.iter_mut().enumerate().take(batch.num_rows())
+                {
+                    let row = global_row + row_offset as u64;
+                    if let Some(value) = self
+                        .overlay
+                        .get(&row)
+                        .and_then(|cells| cells.get(&column_index))
+                    {
+                        *value_slot = value.clone();
+                    }
+                }
+
+                let rewritten = StringArray::from(values);
+                *array = cast(&rewritten, &original_type)?;
+            }
+
+            let rewritten_batch = RecordBatch::try_new(self.schema.clone(), arrays)?;
+            writer.write(&rewritten_batch)?;
+            global_row += row_count;
+        }
+
+        writer.close()?;
+        Ok(())
+    }
+}
+
+fn validate_cell_value(data_type: &DataType, value: Option<&str>) -> Result<(), ParquetCoreError> {
+    let Some(value) = value else {
+        return Ok(());
+    };
+    let array = StringArray::from(vec![Some(value)]);
+    let casted = cast(&array, data_type)
+        .map_err(|error| ParquetCoreError::InvalidCell(error.to_string()))?;
+    if casted.is_null(0) {
+        return Err(ParquetCoreError::InvalidCell(format!(
+            "{value:?} is not valid for {data_type:?}"
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -238,6 +509,52 @@ mod tests {
         let mut writer = ArrowWriter::try_new(file, schema, Some(properties)).unwrap();
         writer.write(&batch).unwrap();
         writer.close().unwrap();
+    }
+
+    #[test]
+    fn edits_cells_undo_redo_and_save_rewrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("editable.parquet");
+        write_fixture(&path);
+
+        let mut document = ParquetDocument::open(&path).unwrap();
+        assert!(
+            document
+                .set_cell(2, 0, Some("not-a-number".to_string()))
+                .is_err()
+        );
+
+        document
+            .set_cell(1, 1, Some("changed".to_string()))
+            .unwrap();
+        document.set_cell(2, 0, Some("42".to_string())).unwrap();
+        assert!(document.info("parquet".into()).dirty);
+
+        let rows = document.rows("parquet".into(), 1, 2).unwrap();
+        assert_eq!(rows.rows[0][1].as_deref(), Some("changed"));
+        assert_eq!(rows.rows[1][0].as_deref(), Some("42"));
+
+        document.undo().unwrap();
+        let rows = document.rows("parquet".into(), 1, 2).unwrap();
+        assert_eq!(rows.rows[1][0].as_deref(), Some("2"));
+        document.redo().unwrap();
+
+        let output = dir.path().join("rewritten.parquet");
+        document.save(Some(output.clone())).unwrap();
+        assert!(!document.info("parquet".into()).dirty);
+
+        let reopened = ParquetDocument::open(&output).unwrap();
+        assert_eq!(
+            reopened
+                .info("parquet".into())
+                .row_groups
+                .expect("row groups")
+                .len(),
+            2
+        );
+        let rows = reopened.rows("parquet".into(), 1, 2).unwrap();
+        assert_eq!(rows.rows[0][1].as_deref(), Some("changed"));
+        assert_eq!(rows.rows[1][0].as_deref(), Some("42"));
     }
 
     #[test]
