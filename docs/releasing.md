@@ -1,6 +1,6 @@
 # Releasing DataVE
 
-Published releases: <http://git.lcx.ac.cn/frozenleaves/DataVE/releases>
+Published releases: <https://git.lcx.ac.cn/frozenleaves/DataVE/releases>
 
 ## Version source
 

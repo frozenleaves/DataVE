@@ -29,7 +29,7 @@ finer-grained caching are the next optimization milestones.
 
 ## Release v0.1.1
 
-Release page: <http://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.1>
+Release page: <https://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.1>
 
 - Windows x64: `DataVE.exe`, NSIS installer and portable ZIP
 - Linux x64: AppImage and DEB
