@@ -103,7 +103,6 @@ impl RowGroupCache {
         self.bytes = 0;
     }
 
-    #[cfg(test)]
     fn memory_bytes(&self) -> usize {
         self.bytes
     }
@@ -208,6 +207,7 @@ impl ParquetDocument {
             dirty: self.dirty,
             undo_depth: self.undo.len() as u64,
             redo_depth: self.redo.len() as u64,
+            cache_bytes: self.cache.memory_bytes() as u64,
             columns: Some(columns),
             row_groups: Some(row_groups),
         }
@@ -231,6 +231,7 @@ impl ParquetDocument {
                 session_id,
                 start_row,
                 total_rows,
+                cache_bytes: self.cache.memory_bytes() as u64,
                 rows: Vec::new(),
             });
         }
@@ -305,6 +306,7 @@ impl ParquetDocument {
             session_id,
             start_row,
             total_rows,
+            cache_bytes: self.cache.memory_bytes() as u64,
             rows,
         })
     }

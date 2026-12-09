@@ -13,6 +13,7 @@ export interface FileInfo {
   dirty: boolean;
   undo_depth: number;
   redo_depth: number;
+  cache_bytes: number;
   columns: ParquetColumn[] | null;
   row_groups: ParquetRowGroup[] | null;
 }
@@ -34,6 +35,7 @@ export interface ParquetRows {
   session_id: string;
   start_row: number;
   total_rows: number;
+  cache_bytes: number;
   rows: (string | null)[][];
 }
 

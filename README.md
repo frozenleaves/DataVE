@@ -34,6 +34,7 @@ optimization milestones.
 - Parquet files open as a virtualized table with schema type headers
 - The `列` control selects which Parquet columns are decoded and displayed
 - Double-click a Parquet cell to edit it; blank input means `null`
+- The Parquet status line reports the current row-group cache size
 - `Ctrl+F` opens the find bar; `F3` / `Shift+F3` moves between hits
 
 ## Architecture
@@ -74,12 +75,29 @@ pnpm tauri dev
 
 The repository includes exFAT-safe pnpm settings (`nodeLinker: hoisted`) because the development drive does not support symlinks.
 
+## Measured locally
+
+These are development-machine observations, not guarantees:
+
+- 1 GB JSONL, 6,225,008 lines: open 0 ms, first viewport 32 ms, full line index 1.82 s.
+- 1 GB Parquet, 12,000,000 rows, 184 row groups: open 4 ms, first viewport 56 ms, middle jump 29 ms, cached repeat 0 ms, last jump 10 ms, row-group cache 15.5 MB.
+
 ## Checks
 
 ```powershell
 pnpm build
 cargo test --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+```
+
+Large-file benchmark harnesses are ignored by default:
+
+```powershell
+$env:DATAVE_BENCH_FILE='F:\DataVE\testdata\bench-1gb.jsonl'
+cargo test --manifest-path src-tauri/Cargo.toml --test jsonl_bench -- --ignored --nocapture
+
+$env:DATAVE_BENCH_PARQUET='F:\DataVE\testdata\bench-1gb.parquet'
+cargo test --manifest-path src-tauri/Cargo.toml --test parquet_bench -- --ignored --nocapture
 ```
 
 ## Current limitations

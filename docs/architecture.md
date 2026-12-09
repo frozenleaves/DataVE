@@ -55,7 +55,8 @@
 
 - `mmap` virtual size is not process RSS.
 - Decoded caches use a configurable byte budget. The current Parquet row-group
-  cache uses a fixed 64 MB budget.
+  cache uses a fixed 64 MB budget and reports its live byte usage to the status
+  bar.
 - IPC and worker queues are bounded and support cancellation.
 - Session close cancels work, drops mappings and clears caches.
 - Large inserted text may spill to temporary files.

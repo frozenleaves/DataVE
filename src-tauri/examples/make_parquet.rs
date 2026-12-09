@@ -14,6 +14,10 @@ fn main() {
         .nth(2)
         .and_then(|value| value.parse().ok())
         .unwrap_or(100_000);
+    let row_group_rows: usize = std::env::args()
+        .nth(3)
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(4_096);
 
     let schema = Arc::new(Schema::new(vec![
         Field::new("id", DataType::Int64, false),
@@ -28,13 +32,14 @@ fn main() {
 
     let file = File::create(&output).unwrap();
     let properties = WriterProperties::builder()
-        .set_max_row_group_row_count(Some(4_096))
+        .set_max_row_group_row_count(Some(row_group_rows))
         .build();
     let mut writer = ArrowWriter::try_new(file, schema.clone(), Some(properties)).unwrap();
 
+    let batch_rows = row_group_rows.clamp(1, 4_096);
     let mut written = 0usize;
     while written < total_rows {
-        let count = (total_rows - written).min(4_096);
+        let count = (total_rows - written).min(batch_rows);
         let ids: Vec<i64> = (0..count).map(|i| (written + i) as i64 + 1).collect();
         let names: Vec<String> = (0..count)
             .map(|i| format!("record-{:09}", written + i + 1))

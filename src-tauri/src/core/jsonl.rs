@@ -303,6 +303,7 @@ impl JsonlDocument {
             dirty: self.dirty,
             undo_depth: self.undo.len() as u64,
             redo_depth: self.redo.len() as u64,
+            cache_bytes: 0,
             columns: None,
             row_groups: None,
         }

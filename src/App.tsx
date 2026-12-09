@@ -123,6 +123,9 @@ export default function App() {
             requestId === viewportRequestRef.current &&
             activeIdRef.current === session
           ) {
+            if (file) {
+              updateFile({ ...file, cache_bytes: nextRows.cache_bytes });
+            }
             setParquetRows(nextRows);
           }
         } else {
@@ -1069,7 +1072,9 @@ export default function App() {
             ? activeInfo.format === "parquet"
               ? `${formatBytes(activeInfo.file_size)} · ${(
                   activeInfo.total_lines ?? 0
-                ).toLocaleString()} 行 · ${activeInfo.columns?.length ?? 0} 列`
+                ).toLocaleString()} 行 · ${activeInfo.columns?.length ?? 0} 列 · 缓存 ${formatBytes(
+                  activeInfo.cache_bytes,
+                )}`
               : `${formatBytes(activeInfo.file_size)} · ${lineCountLabel(
                   activeInfo.total_lines,
                   activeInfo.indexed_lines,
