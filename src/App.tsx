@@ -16,8 +16,10 @@ import {
   openJsonl,
   redo,
   requestViewport,
+  revealLine,
   saveSession,
   searchJsonl,
+  toggleFold,
   undo,
 } from "./lib/api";
 import { filePathName, formatBytes, lineCountLabel } from "./lib/format";
@@ -52,7 +54,7 @@ export default function App() {
   const [editorMode, setEditorMode] = useState<"edit" | "append" | null>(null);
   const [editText, setEditText] = useState("");
   const [editorError, setEditorError] = useState<string | null>(null);
-  const [scrollToLine, setScrollToLine] = useState<number | null>(null);
+  const [scrollToVisual, setScrollToVisual] = useState<number | null>(null);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
   const [lastFindQuery, setLastFindQuery] = useState("");
@@ -77,15 +79,15 @@ export default function App() {
   }, []);
 
   const loadViewport = useCallback(
-    async (startLine: number, count: number, targetSession?: string) => {
+    async (startVisual: number, count: number, targetSession?: string) => {
       const session = targetSession ?? activeIdRef.current;
       if (!session) return;
 
-      lastLineRef.current[session] = startLine;
+      lastLineRef.current[session] = startVisual;
       const requestId = ++viewportRequestRef.current;
       setLoading(true);
       try {
-        const nextViewport = await requestViewport(session, startLine, count);
+        const nextViewport = await requestViewport(session, startVisual, count);
         if (
           requestId === viewportRequestRef.current &&
           activeIdRef.current === session
@@ -106,8 +108,8 @@ export default function App() {
   );
 
   const handleRangeChange = useCallback(
-    (startLine: number, count: number) => {
-      void loadViewport(startLine, count);
+    (startVisual: number, count: number) => {
+      void loadViewport(startVisual, count);
     },
     [loadViewport],
   );
@@ -165,7 +167,7 @@ export default function App() {
     setFindResults(null);
     setLastFindQuery("");
     setFindIndex(0);
-    setScrollToLine(lastLineRef.current[sessionId] ?? 1);
+    setScrollToVisual(lastLineRef.current[sessionId] ?? 1);
     void loadViewport(lastLineRef.current[sessionId] ?? 1, 120, sessionId);
   }
 
@@ -256,7 +258,7 @@ export default function App() {
         setEditorMode(null);
         setFindOpen(false);
         setFindResults(null);
-        setScrollToLine(null);
+        setScrollToVisual(null);
       }
     }
     setStatus("已关闭文件");
@@ -302,7 +304,7 @@ export default function App() {
         const latest = await getSessionInfo(info.session_id);
         updateFile(latest);
         const lineNumber = latest.total_lines ?? latest.indexed_lines;
-        setScrollToLine(lineNumber);
+        setScrollToVisual(lineNumber);
         await loadViewport(Math.max(1, lineNumber - 20), 120, info.session_id);
         setStatus("已追加记录");
       } else if (editingLine) {
@@ -415,7 +417,7 @@ export default function App() {
       const result = await saveSession(info.session_id, targetPath);
       const latest = await getSessionInfo(info.session_id);
       updateFile(latest);
-      await loadViewport(viewport?.start_line ?? 1, 120, info.session_id);
+      await loadViewport(viewport?.start_visual ?? 1, 120, info.session_id);
       setStatus(`已保存 ${filePathName(result.path)}`);
     } catch (reason) {
       setError(String(reason));
@@ -450,7 +452,7 @@ export default function App() {
     if (!info) return;
     const latest = await getSessionInfo(info.session_id);
     updateFile(latest);
-    await loadViewport(viewport?.start_line ?? 1, 120, info.session_id);
+    await loadViewport(viewport?.start_visual ?? 1, 120, info.session_id);
   }
 
   async function handleUndo() {
@@ -485,10 +487,45 @@ export default function App() {
     }
   }
 
-  function jumpToHit(hit: SearchHit) {
-    setSelectedLine(null);
-    setScrollToLine(hit.line_number);
-    void loadViewport(Math.max(1, hit.line_number - 20), 120);
+  async function handleToggleFold(line: ViewportLine) {
+    const info = activeInfo;
+    if (!info) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const latest = await toggleFold(info.session_id, line.line_number);
+      updateFile(latest);
+      setSelectedLine(null);
+      const start = Math.max(
+        1,
+        Math.min(viewport?.start_visual ?? 1, latest.visual_lines),
+      );
+      await loadViewport(start, 120, info.session_id);
+      setStatus(
+        line.collapsed
+          ? `已展开第 ${line.line_number} 行`
+          : `已折叠第 ${line.line_number} 行`,
+      );
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function jumpToHit(hit: SearchHit) {
+    const info = activeInfo;
+    if (!info) return;
+    try {
+      const visualLine = await revealLine(info.session_id, hit.line_number);
+      const latest = await getSessionInfo(info.session_id);
+      updateFile(latest);
+      setSelectedLine(null);
+      setScrollToVisual(visualLine);
+      await loadViewport(Math.max(1, visualLine - 20), 120, info.session_id);
+    } catch (reason) {
+      setError(String(reason));
+    }
   }
 
   async function runSearch(query: string) {
@@ -509,7 +546,7 @@ export default function App() {
       setLastFindQuery(query);
       setFindIndex(0);
       if (result.hits[0]) {
-        jumpToHit(result.hits[0]);
+        void jumpToHit(result.hits[0]);
       }
       setStatus(
         result.total_hits > 0
@@ -533,7 +570,7 @@ export default function App() {
     if (findResults.hits.length === 0) return;
     const nextIndex = (findIndex + 1) % findResults.hits.length;
     setFindIndex(nextIndex);
-    jumpToHit(findResults.hits[nextIndex]);
+    void jumpToHit(findResults.hits[nextIndex]);
   }
 
   function findPrev() {
@@ -547,7 +584,7 @@ export default function App() {
     const prevIndex =
       (findIndex - 1 + findResults.hits.length) % findResults.hits.length;
     setFindIndex(prevIndex);
-    jumpToHit(findResults.hits[prevIndex]);
+    void jumpToHit(findResults.hits[prevIndex]);
   }
 
   function submitFind() {
@@ -790,12 +827,13 @@ export default function App() {
                   info={activeInfo}
                   viewport={viewport}
                   loading={loading}
-                  scrollToLine={scrollToLine}
+                  scrollToVisual={scrollToVisual}
                   selectedLineNumber={selectedLine?.line_number ?? null}
                   highlightLineNumber={highlightLine}
                   onRangeChange={handleRangeChange}
                   onSelectLine={setSelectedLine}
                   onEditLine={openEditLine}
+                  onToggleFold={(line) => void handleToggleFold(line)}
                 />
               </div>
 

@@ -466,6 +466,27 @@ textarea:focus-visible {
   background: #fbfbfb;
 }
 
+.fold-gutter {
+  flex: 0 0 16px;
+  width: 16px;
+  display: grid;
+  place-items: center;
+}
+
+.fold-toggle {
+  width: 14px;
+  height: 18px;
+  border-radius: 2px;
+  color: #b0b0b0;
+  font-size: 10px;
+  line-height: 18px;
+}
+
+.fold-toggle:hover {
+  color: #444;
+  background: #e8e8e8;
+}
+
 .jsonl-line-number {
   flex: 0 0 58px;
   width: 58px;
@@ -520,6 +541,12 @@ textarea:focus-visible {
 .deleted-line {
   color: #b0b0b0;
   font-style: italic;
+}
+
+.folded-label {
+  margin-left: 10px;
+  color: #a8a8a8;
+  font-size: 10px;
 }
 
 .truncated-label {

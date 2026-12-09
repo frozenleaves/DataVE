@@ -9,6 +9,8 @@ pub struct FileInfo {
     pub version: u64,
     pub indexed_lines: u64,
     pub total_lines: Option<u64>,
+    pub visual_lines: u64,
+    pub folds_ready: bool,
     pub index_complete: bool,
     pub index_progress: f32,
     pub dirty: bool,
@@ -19,11 +21,15 @@ pub struct FileInfo {
 #[derive(Debug, Clone, Serialize)]
 pub struct ViewportLine {
     pub line_number: u64,
+    pub visual_line: u64,
     pub text: String,
     pub byte_start: u64,
     pub byte_end: u64,
     pub deleted: bool,
     pub truncated: bool,
+    pub foldable: bool,
+    pub collapsed: bool,
+    pub fold_end_line: Option<u64>,
     pub json_valid: Option<bool>,
     pub json_error: Option<String>,
 }
@@ -32,10 +38,11 @@ pub struct ViewportLine {
 pub struct Viewport {
     pub session_id: String,
     pub version: u64,
-    pub start_line: u64,
+    pub start_visual: u64,
     pub lines: Vec<ViewportLine>,
     pub indexed_lines: u64,
     pub total_lines: Option<u64>,
+    pub visual_lines: u64,
     pub index_complete: bool,
     pub index_progress: f32,
 }

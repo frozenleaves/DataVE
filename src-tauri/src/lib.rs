@@ -21,6 +21,8 @@ pub fn run() {
             commands::undo,
             commands::redo,
             commands::save_session,
+            commands::toggle_fold,
+            commands::reveal_line,
             commands::search_jsonl,
             commands::close_session,
         ])

@@ -15,24 +15,26 @@ interface JsonlViewerProps {
   info: FileInfo;
   viewport: Viewport | null;
   loading: boolean;
-  scrollToLine: number | null;
+  scrollToVisual: number | null;
   selectedLineNumber: number | null;
   highlightLineNumber: number | null;
-  onRangeChange: (startLine: number, count: number) => void;
+  onRangeChange: (startVisual: number, count: number) => void;
   onSelectLine: (line: ViewportLine) => void;
   onEditLine: (line: ViewportLine) => void;
+  onToggleFold: (line: ViewportLine) => void;
 }
 
 export function JsonlViewer({
   info,
   viewport,
   loading,
-  scrollToLine,
+  scrollToVisual,
   selectedLineNumber,
   highlightLineNumber,
   onRangeChange,
   onSelectLine,
   onEditLine,
+  onToggleFold,
 }: JsonlViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const animationFrameRef = useRef<number | null>(null);
@@ -58,26 +60,29 @@ export function JsonlViewer({
     };
   }, []);
 
-  const totalLines = Math.max(1, info.total_lines ?? info.indexed_lines);
+  const totalLines = Math.max(
+    1,
+    info.visual_lines || info.total_lines || info.indexed_lines,
+  );
   const visibleCount = Math.max(1, Math.ceil(height / ROW_HEIGHT));
-  const startLine = Math.max(
+  const startVisual = Math.max(
     1,
     Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN + 1,
   );
   const count = Math.min(1_000, visibleCount + OVERSCAN * 2);
 
   useEffect(() => {
-    onRangeChange(startLine, count);
-  }, [count, info.session_id, onRangeChange, startLine]);
+    onRangeChange(startVisual, count);
+  }, [count, info.session_id, onRangeChange, startVisual]);
 
   useEffect(() => {
-    if (scrollToLine === null) return;
+    if (scrollToVisual === null) return;
     const container = containerRef.current;
     if (!container) return;
-    const top = Math.max(0, (scrollToLine - 1) * ROW_HEIGHT);
+    const top = Math.max(0, (scrollToVisual - 1) * ROW_HEIGHT);
     container.scrollTo({ top, behavior: "auto" });
     setScrollTop(top);
-  }, [scrollToLine]);
+  }, [scrollToVisual]);
 
   function handleScroll(event: UIEvent<HTMLDivElement>) {
     const nextScrollTop = event.currentTarget.scrollTop;
@@ -96,7 +101,7 @@ export function JsonlViewer({
       ref={containerRef}
       onScroll={handleScroll}
       role="grid"
-      aria-label="JSONL 记录"
+      aria-label="JSON 行"
       aria-rowcount={totalLines}
     >
       <div
@@ -118,7 +123,8 @@ export function JsonlViewer({
             <div
               className={`jsonl-row ${stateClass} ${selectedClass} ${highlightClass}`}
               data-line-number={line.line_number}
-              key={line.line_number}
+              data-visual-line={line.visual_line}
+              key={`${line.line_number}-${line.visual_line}`}
               onClick={() => onSelectLine(line)}
               onDoubleClick={() => {
                 if (!line.deleted && !line.truncated && info.index_complete) {
@@ -129,7 +135,7 @@ export function JsonlViewer({
               aria-selected={line.line_number === selectedLineNumber}
               style={{
                 height: ROW_HEIGHT,
-                transform: `translateY(${(line.line_number - 1) * ROW_HEIGHT}px)`,
+                transform: `translateY(${(line.visual_line - 1) * ROW_HEIGHT}px)`,
               }}
               title={
                 line.deleted
@@ -139,6 +145,28 @@ export function JsonlViewer({
                     : line.json_error ?? "双击编辑"
               }
             >
+              <div className="fold-gutter" role="gridcell">
+                {line.foldable && (
+                  <button
+                    type="button"
+                    className="fold-toggle"
+                    title={
+                      line.collapsed
+                        ? `展开到第 ${line.fold_end_line} 行`
+                        : `折叠到第 ${line.fold_end_line} 行`
+                    }
+                    aria-label={
+                      line.collapsed ? "展开折叠" : "折叠当前结构"
+                    }
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onToggleFold(line);
+                    }}
+                  >
+                    {line.collapsed ? "▸" : "▾"}
+                  </button>
+                )}
+              </div>
               <div className="jsonl-line-number" role="gridcell">
                 {line.line_number}
               </div>
@@ -147,6 +175,11 @@ export function JsonlViewer({
                   <span className="deleted-line">已删除</span>
                 ) : (
                   <JsonLine text={line.text} />
+                )}
+                {line.collapsed && (
+                  <span className="folded-label">
+                    … 已折叠 {line.fold_end_line! - line.line_number} 行
+                  </span>
                 )}
                 {line.truncated && (
                   <span className="truncated-label">已截断</span>

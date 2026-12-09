@@ -22,11 +22,14 @@
 
 ### JSON
 
-- Raw first paint while a sparse structural index is built.
-- Line starts, token checkpoints and object/array fold ranges.
+- Raw first paint while the line index and fold index are built.
+- Fold index stores object/array ranges up to depth 8.
+- Collapsed ranges and logical-to-visual line mapping live in Rust; the WebView
+  only receives visible lines plus fold gutter flags.
+- Editing disables folding until save/undo returns the document to a clean
+  state, avoiding stale brace ranges.
 - No full DOM and no full AST in the UI.
-- Piece-table edits invalidate only affected index ranges.
-- Minified JSON requires token/segment virtualization.
+- Minified JSON still requires token/segment virtualization.
 
 ### Parquet
 

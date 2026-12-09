@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 
 const INDEX_CHUNK_SIZE: usize = 16 * 1024 * 1024;
 const MAX_PREVIEW_BYTES: usize = 64 * 1024;
+const MAX_FOLD_DEPTH: usize = 8;
+const MAX_FOLD_STACK: usize = 4_096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DocumentKind {
@@ -111,6 +113,23 @@ impl LineIndex {
     }
 }
 
+#[derive(Debug, Default)]
+struct FoldIndex {
+    ranges: BTreeMap<u64, u64>,
+    complete: bool,
+}
+
+impl FoldIndex {
+    fn mark_complete_empty(&mut self) {
+        self.ranges.clear();
+        self.complete = true;
+    }
+
+    fn fold_end(&self, line: u64) -> Option<u64> {
+        self.ranges.get(&line).copied()
+    }
+}
+
 #[derive(Debug, Clone)]
 enum LineOverlay {
     Updated(String),
@@ -134,7 +153,9 @@ pub struct JsonlDocument {
     kind: DocumentKind,
     data: FileData,
     index: Arc<RwLock<LineIndex>>,
+    fold_index: Arc<RwLock<FoldIndex>>,
     index_cancel: Arc<AtomicBool>,
+    collapsed: BTreeMap<u64, u64>,
     overlay: BTreeMap<u64, LineOverlay>,
     appended: Vec<String>,
     undo: Vec<EditCommand>,
@@ -157,12 +178,20 @@ impl JsonlDocument {
         let data = FileData::from_path(&path)?;
         let file_size = data.len();
         let index = Arc::new(RwLock::new(LineIndex::new()));
+        let fold_index = Arc::new(RwLock::new(FoldIndex::default()));
         let index_cancel = Arc::new(AtomicBool::new(false));
 
         if file_size == 0 {
             index.write().unwrap().mark_empty_complete();
+            fold_index.write().unwrap().mark_complete_empty();
         } else {
-            start_index_thread(data.clone(), index.clone(), index_cancel.clone());
+            start_index_thread(
+                kind,
+                data.clone(),
+                index.clone(),
+                fold_index.clone(),
+                index_cancel.clone(),
+            );
         }
 
         Ok(Self {
@@ -170,7 +199,9 @@ impl JsonlDocument {
             kind,
             data,
             index,
+            fold_index,
             index_cancel,
+            collapsed: BTreeMap::new(),
             overlay: BTreeMap::new(),
             appended: Vec::new(),
             undo: Vec::new(),
@@ -178,6 +209,53 @@ impl JsonlDocument {
             version: 0,
             dirty: false,
         })
+    }
+
+    fn hidden_line_count(&self) -> u64 {
+        self.collapsed
+            .iter()
+            .map(|(&start, &end)| end.saturating_sub(start))
+            .sum()
+    }
+
+    fn collapsed_containing(&self, line: u64) -> Option<(u64, u64)> {
+        let (&start, &end) = self.collapsed.range(..=line).next_back()?;
+        if line > start && line <= end {
+            Some((start, end))
+        } else {
+            None
+        }
+    }
+
+    fn logical_from_visual(&self, visual: u64, total: u64) -> u64 {
+        let mut logical = visual;
+        for (&start, &end) in &self.collapsed {
+            let hidden = end.saturating_sub(start);
+            if start < logical {
+                logical = logical.saturating_add(hidden);
+            } else {
+                break;
+            }
+        }
+        logical.min(total.max(1))
+    }
+
+    fn visual_from_logical(&self, logical: u64) -> Option<u64> {
+        let mut visual = logical;
+        for (&start, &end) in &self.collapsed {
+            if end < logical {
+                visual = visual.saturating_sub(end.saturating_sub(start));
+            } else if start < logical && logical <= end {
+                return None;
+            } else {
+                break;
+            }
+        }
+        Some(visual)
+    }
+
+    fn folds_ready(&self) -> bool {
+        self.kind == DocumentKind::Json && !self.dirty && self.fold_index.read().unwrap().complete
     }
 
     pub fn info(&self, session_id: String) -> FileInfo {
@@ -196,19 +274,29 @@ impl JsonlDocument {
             (indexed_lines, total_lines, index.complete, index.progress)
         };
 
+        let display_lines = indexed_lines
+            + if index_complete {
+                self.appended.len() as u64
+            } else {
+                0
+            };
+        let folds_ready = self.folds_ready();
+        let visual_lines = if folds_ready {
+            display_lines.saturating_sub(self.hidden_line_count())
+        } else {
+            display_lines
+        };
+
         FileInfo {
             session_id,
             path: self.path.to_string_lossy().into_owned(),
             format: self.kind.as_str().to_string(),
             file_size: self.data.len(),
             version: self.version,
-            indexed_lines: indexed_lines
-                + if index_complete {
-                    self.appended.len() as u64
-                } else {
-                    0
-                },
+            indexed_lines: display_lines,
             total_lines,
+            visual_lines,
+            folds_ready,
             index_complete,
             index_progress,
             dirty: self.dirty,
@@ -220,69 +308,21 @@ impl JsonlDocument {
     pub fn viewport(
         &self,
         session_id: String,
-        start_line: u64,
+        start_visual: u64,
         count: u64,
     ) -> Result<Viewport, CoreError> {
-        if start_line == 0 {
-            return Err(CoreError::LineOutOfRange(start_line));
+        if start_visual == 0 {
+            return Err(CoreError::LineOutOfRange(start_visual));
         }
-        let count = count.clamp(1, 1_000);
+        let count = count.clamp(1, 1_000) as usize;
 
-        let (ranges, indexed_original, index_complete, index_progress) = {
-            let index = self.index.read().unwrap();
-            let indexed_original = if index.complete {
-                index.offsets.len() as u64
-            } else {
-                (index.offsets.len() as u64).saturating_sub(1)
-            };
-            let start_idx = (start_line - 1) as usize;
-            let end_idx = start_idx
-                .saturating_add(count as usize)
-                .min(indexed_original as usize);
-            let mut ranges = Vec::with_capacity(end_idx.saturating_sub(start_idx));
-
-            if start_idx < indexed_original as usize {
-                for line_idx in start_idx..end_idx {
-                    let byte_start = index.offsets[line_idx];
-                    let byte_end = if line_idx + 1 < index.offsets.len() {
-                        index.offsets[line_idx + 1]
-                    } else {
-                        self.data.len()
-                    };
-                    ranges.push((line_idx as u64 + 1, byte_start, byte_end));
-                }
-            }
-
-            (ranges, indexed_original, index.complete, index.progress)
+        let index = self.index.read().unwrap();
+        let indexed_original = if index.complete {
+            index.offsets.len() as u64
+        } else {
+            (index.offsets.len() as u64).saturating_sub(1)
         };
-
-        let mut lines = Vec::with_capacity(ranges.len());
-        for (line_number, byte_start, byte_end) in ranges {
-            lines.push(self.original_viewport_line(line_number, byte_start, byte_end));
-        }
-
-        if index_complete {
-            let first_appended = indexed_original + 1;
-            let last_appended = indexed_original + self.appended.len() as u64;
-            let from = start_line.max(first_appended);
-            let to = start_line.saturating_add(count - 1).min(last_appended);
-
-            if from <= to {
-                for line_number in from..=to {
-                    let appended_idx = (line_number - indexed_original - 1) as usize;
-                    lines.push(build_viewport_line(
-                        line_number,
-                        self.appended[appended_idx].clone(),
-                        0,
-                        0,
-                        false,
-                        false,
-                        self.kind == DocumentKind::Jsonl,
-                    ));
-                }
-            }
-        }
-
+        let index_complete = index.complete;
         let indexed_lines = indexed_original
             + if index_complete {
                 self.appended.len() as u64
@@ -295,16 +335,155 @@ impl JsonlDocument {
             None
         };
 
+        let fold_index = if self.kind == DocumentKind::Json && !self.dirty {
+            Some(self.fold_index.read().unwrap())
+        } else {
+            None
+        };
+        let folds_ready = fold_index.as_ref().is_some_and(|folds| folds.complete);
+        let visual_lines = if folds_ready {
+            indexed_lines.saturating_sub(self.hidden_line_count())
+        } else {
+            indexed_lines
+        };
+        let start_logical = if start_visual > visual_lines {
+            indexed_lines.saturating_add(1)
+        } else if folds_ready {
+            self.logical_from_visual(start_visual, indexed_lines)
+        } else {
+            start_visual
+        };
+
+        let mut lines = Vec::with_capacity(count);
+        let mut logical = start_logical;
+        let mut visual = start_visual;
+
+        while lines.len() < count && logical <= indexed_lines {
+            if folds_ready && let Some((_, end)) = self.collapsed_containing(logical) {
+                logical = end.saturating_add(1);
+                continue;
+            }
+
+            let fold_end = if folds_ready {
+                fold_index
+                    .as_ref()
+                    .and_then(|folds| folds.fold_end(logical))
+            } else {
+                None
+            };
+            let collapsed = folds_ready && self.collapsed.contains_key(&logical);
+            let foldable = fold_end.is_some();
+
+            let line = if logical <= indexed_original {
+                let line_idx = (logical - 1) as usize;
+                let byte_start = index.offsets[line_idx];
+                let byte_end = if line_idx + 1 < index.offsets.len() {
+                    index.offsets[line_idx + 1]
+                } else {
+                    self.data.len()
+                };
+                self.original_viewport_line(
+                    logical, visual, byte_start, byte_end, foldable, collapsed, fold_end,
+                )
+            } else if index_complete {
+                let appended_idx = (logical - indexed_original - 1) as usize;
+                build_viewport_line(
+                    logical,
+                    visual,
+                    self.appended[appended_idx].clone(),
+                    0,
+                    0,
+                    false,
+                    false,
+                    false,
+                    false,
+                    None,
+                    self.kind == DocumentKind::Jsonl,
+                )
+            } else {
+                break;
+            };
+
+            lines.push(line);
+            logical = if folds_ready {
+                match fold_end {
+                    Some(end) if collapsed => end.saturating_add(1),
+                    _ => logical.saturating_add(1),
+                }
+            } else {
+                logical.saturating_add(1)
+            };
+            visual = visual.saturating_add(1);
+        }
+
         Ok(Viewport {
             session_id,
             version: self.version,
-            start_line,
+            start_visual,
             lines,
             indexed_lines,
             total_lines,
+            visual_lines,
             index_complete,
-            index_progress,
+            index_progress: index.progress,
         })
+    }
+
+    pub fn toggle_fold(&mut self, line_number: u64) -> Result<(), CoreError> {
+        if self.kind != DocumentKind::Json {
+            return Err(CoreError::Unsupported(
+                "folding is only available for single JSON documents".to_string(),
+            ));
+        }
+        if self.dirty {
+            return Err(CoreError::Unsupported(
+                "save or undo changes before folding".to_string(),
+            ));
+        }
+
+        let fold_end = {
+            let folds = self.fold_index.read().unwrap();
+            if !folds.complete {
+                return Err(CoreError::Indexing);
+            }
+            folds.fold_end(line_number).ok_or_else(|| {
+                CoreError::Unsupported(format!("line {line_number} is not foldable"))
+            })?
+        };
+
+        if self.collapsed.remove(&line_number).is_some() {
+            return Ok(());
+        }
+        if self.collapsed_containing(line_number).is_some() {
+            return Ok(());
+        }
+
+        let nested: Vec<u64> = self
+            .collapsed
+            .range(line_number.saturating_add(1)..=fold_end)
+            .map(|(&start, _)| start)
+            .collect();
+        for start in nested {
+            self.collapsed.remove(&start);
+        }
+        self.collapsed.insert(line_number, fold_end);
+        Ok(())
+    }
+
+    pub fn reveal_line(&mut self, line_number: u64) -> Result<u64, CoreError> {
+        let total = self.original_line_count()?;
+        let line_number = line_number.clamp(1, total.max(1));
+
+        if self.kind != DocumentKind::Json || self.dirty {
+            return Ok(line_number);
+        }
+
+        while let Some((start, _)) = self.collapsed_containing(line_number) {
+            self.collapsed.remove(&start);
+        }
+
+        self.visual_from_logical(line_number)
+            .ok_or_else(|| CoreError::Unsupported(format!("line {line_number} is not visible")))
     }
 
     pub fn search(&self, query: &str, limit: u32) -> Result<SearchResult, CoreError> {
@@ -569,13 +748,18 @@ impl JsonlDocument {
         self.path = target.clone();
         self.data = new_data;
         self.index = Arc::new(RwLock::new(LineIndex::new()));
+        self.fold_index = Arc::new(RwLock::new(FoldIndex::default()));
         self.index_cancel = Arc::new(AtomicBool::new(false));
+        self.collapsed.clear();
         if self.data.len() == 0 {
             self.index.write().unwrap().mark_empty_complete();
+            self.fold_index.write().unwrap().mark_complete_empty();
         } else {
             start_index_thread(
+                self.kind,
                 self.data.clone(),
                 self.index.clone(),
+                self.fold_index.clone(),
                 self.index_cancel.clone(),
             );
         }
@@ -593,30 +777,43 @@ impl JsonlDocument {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn original_viewport_line(
         &self,
         line_number: u64,
+        visual_line: u64,
         byte_start: u64,
         byte_end: u64,
+        foldable: bool,
+        collapsed: bool,
+        fold_end_line: Option<u64>,
     ) -> ViewportLine {
         match self.overlay.get(&line_number) {
             Some(LineOverlay::Deleted) => ViewportLine {
                 line_number,
+                visual_line,
                 text: String::new(),
                 byte_start,
                 byte_end,
                 deleted: true,
                 truncated: false,
+                foldable: false,
+                collapsed: false,
+                fold_end_line: None,
                 json_valid: None,
                 json_error: None,
             },
             Some(LineOverlay::Updated(text)) => build_viewport_line(
                 line_number,
+                visual_line,
                 text.clone(),
                 byte_start,
                 byte_end,
                 false,
                 false,
+                foldable,
+                collapsed,
+                fold_end_line,
                 self.kind == DocumentKind::Jsonl,
             ),
             None => {
@@ -626,11 +823,15 @@ impl JsonlDocument {
                 let (text, truncated) = preview_text(raw);
                 build_viewport_line(
                     line_number,
+                    visual_line,
                     text,
                     byte_start,
                     byte_end,
                     false,
                     truncated,
+                    foldable,
+                    collapsed,
+                    fold_end_line,
                     self.kind == DocumentKind::Jsonl,
                 )
             }
@@ -748,6 +949,18 @@ impl JsonlDocument {
         }
         self.index.read().unwrap().complete
     }
+
+    #[cfg(test)]
+    fn wait_for_folds(&self, timeout: Duration) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < timeout {
+            if self.folds_ready() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.folds_ready()
+    }
 }
 
 impl Drop for JsonlDocument {
@@ -756,23 +969,45 @@ impl Drop for JsonlDocument {
     }
 }
 
-fn start_index_thread(data: FileData, index: Arc<RwLock<LineIndex>>, cancel: Arc<AtomicBool>) {
+fn start_index_thread(
+    kind: DocumentKind,
+    data: FileData,
+    index: Arc<RwLock<LineIndex>>,
+    fold_index: Arc<RwLock<FoldIndex>>,
+    cancel: Arc<AtomicBool>,
+) {
     let thread_data = data.clone();
     let thread_index = index.clone();
+    let thread_fold_index = fold_index.clone();
     let thread_cancel = cancel.clone();
     let spawn_result = std::thread::Builder::new()
-        .name("datave-jsonl-index".to_string())
-        .spawn(move || build_index(&thread_data, &thread_index, &thread_cancel));
+        .name("datave-index".to_string())
+        .spawn(move || {
+            build_index(
+                kind,
+                &thread_data,
+                &thread_index,
+                &thread_fold_index,
+                &thread_cancel,
+            )
+        });
 
     if spawn_result.is_err() {
-        build_index(&data, &index, &cancel);
+        build_index(kind, &data, &index, &fold_index, &cancel);
     }
 }
 
-fn build_index(data: &FileData, index: &RwLock<LineIndex>, cancel: &AtomicBool) {
+fn build_index(
+    kind: DocumentKind,
+    data: &FileData,
+    index: &RwLock<LineIndex>,
+    fold_index: &RwLock<FoldIndex>,
+    cancel: &AtomicBool,
+) {
     let bytes = data.as_slice();
     if bytes.is_empty() {
         index.write().unwrap().mark_empty_complete();
+        fold_index.write().unwrap().mark_complete_empty();
         return;
     }
 
@@ -807,9 +1042,70 @@ fn build_index(data: &FileData, index: &RwLock<LineIndex>, cancel: &AtomicBool) 
         local_offsets.pop();
     }
 
-    let mut guard = index.write().unwrap();
-    guard.offsets = local_offsets;
-    guard.progress = 1.0;
+    {
+        let mut guard = index.write().unwrap();
+        guard.offsets = local_offsets;
+        guard.progress = 1.0;
+        guard.complete = true;
+    }
+
+    if kind == DocumentKind::Json {
+        build_fold_index(bytes, fold_index, cancel);
+    } else {
+        fold_index.write().unwrap().mark_complete_empty();
+    }
+}
+
+fn build_fold_index(bytes: &[u8], fold_index: &RwLock<FoldIndex>, cancel: &AtomicBool) {
+    let mut ranges = BTreeMap::new();
+    let mut stack: Vec<(u64, usize)> = Vec::new();
+    let mut line = 1u64;
+    let mut in_string = false;
+    let mut escaped = false;
+
+    for &byte in bytes {
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+        } else {
+            match byte {
+                b'"' => in_string = true,
+                b'{' | b'[' => {
+                    if stack.len() < MAX_FOLD_STACK {
+                        stack.push((line, stack.len()));
+                    }
+                }
+                b'}' | b']' => {
+                    if let Some((start_line, depth)) = stack.pop()
+                        && line > start_line
+                        && depth < MAX_FOLD_DEPTH
+                    {
+                        let end = ranges.entry(start_line).or_insert(line);
+                        if line > *end {
+                            *end = line;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if byte == b'\n' {
+            line = line.saturating_add(1);
+        }
+    }
+
+    let mut guard = fold_index.write().unwrap();
+    guard.ranges = ranges;
     guard.complete = true;
 }
 
@@ -887,13 +1183,18 @@ fn search_preview(bytes: &[u8], match_offset: usize) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_viewport_line(
     line_number: u64,
+    visual_line: u64,
     text: String,
     byte_start: u64,
     byte_end: u64,
     deleted: bool,
     truncated: bool,
+    foldable: bool,
+    collapsed: bool,
+    fold_end_line: Option<u64>,
     validate_json: bool,
 ) -> ViewportLine {
     let (json_valid, json_error) = if deleted || truncated || !validate_json {
@@ -907,11 +1208,15 @@ fn build_viewport_line(
 
     ViewportLine {
         line_number,
+        visual_line,
         text,
         byte_start,
         byte_end,
         deleted,
         truncated,
+        foldable,
+        collapsed,
+        fold_end_line,
         json_valid,
         json_error,
     }
@@ -1101,6 +1406,49 @@ mod tests {
         let output = dir.path().join("edited.json");
         document.save(Some(output.clone())).unwrap();
         assert!(fs::read_to_string(output).unwrap().contains("\"beta\""));
+    }
+
+    #[test]
+    fn folds_json_containers_in_visual_space() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fold.json");
+        fs::write(
+            &path,
+            "{\n  \"items\": [\n    {\n      \"id\": 1\n    },\n    {\n      \"id\": 2\n    }\n  ]\n}\n",
+        )
+        .unwrap();
+
+        let mut document = JsonlDocument::open_json(&path).unwrap();
+        assert!(document.wait_for_index(Duration::from_secs(2)));
+        assert!(document.wait_for_folds(Duration::from_secs(2)));
+
+        let info = document.info("json".into());
+        assert_eq!(info.visual_lines, 10);
+
+        let viewport = document.viewport("json".into(), 1, 20).unwrap();
+        assert_eq!(viewport.lines.len(), 10);
+        assert!(viewport.lines[1].foldable);
+        assert_eq!(viewport.lines[1].fold_end_line, Some(9));
+
+        document.toggle_fold(2).unwrap();
+        let info = document.info("json".into());
+        assert_eq!(info.visual_lines, 3);
+
+        let viewport = document.viewport("json".into(), 1, 20).unwrap();
+        assert_eq!(
+            viewport
+                .lines
+                .iter()
+                .map(|line| line.line_number)
+                .collect::<Vec<_>>(),
+            vec![1, 2, 10]
+        );
+        assert!(viewport.lines[1].collapsed);
+        assert_eq!(viewport.lines[2].visual_line, 3);
+
+        let visual = document.reveal_line(5).unwrap();
+        assert_eq!(visual, 5);
+        assert_eq!(document.info("json".into()).visual_lines, 10);
     }
 
     #[test]

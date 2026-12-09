@@ -10,17 +10,19 @@ The current milestone implements the first vertical slice:
 - Rust core using read-only memory mapping
 - Background line-index construction for JSON and JSONL
 - Virtualized JSON / JSONL viewport with line numbers and syntax colors
+- Depth-limited JSON object/array folding with Rust-owned visual line mapping
 - Streaming full-file search with result navigation
 - Line edit/delete for both formats; append for JSONL
 - Streaming save to a temporary file followed by atomic replacement
 
-JSON structural folding and Parquet support are planned for subsequent milestones.
+Parquet support is planned for a subsequent milestone.
 
 ## UI
 
 - Top menus: 文件 / 编辑 / 查找
 - Left sidebar: open files with size, line count and dirty marker
 - Main pane: virtualized JSON / JSONL lines with line numbers and syntax colors
+- JSON fold arrows in the gutter collapse object/array ranges
 - Double-click a line to edit or delete it
 - `Ctrl+F` opens the find bar; `F3` / `Shift+F3` moves between hits
 
@@ -32,7 +34,8 @@ WebView (React)
         │ typed Tauri commands
 Rust core
   ├─ mmap-backed JSON / JSONL document
-  ├─ background line index
+  ├─ background line + fold index
+  ├─ Rust-owned collapsed ranges and visual line mapping
   ├─ edit overlay + undo/redo
   ├─ viewport queries
   └─ streaming atomic save
@@ -70,7 +73,8 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ## Current limitations
 
 - Line edits reject raw newline characters.
-- JSON editing is currently line-level; structural folding and minified-JSON virtualization are not implemented yet.
+- JSON editing is currently line-level; minified-JSON virtualization is not implemented yet.
+- JSON folding covers container depths up to 8 and is disabled while the document has unsaved edits.
 - Lines longer than 64 KiB are shown as truncated previews and are not inline-editable yet.
 - Parquet saving will be a copy-on-write rewrite, not an in-place update.
 

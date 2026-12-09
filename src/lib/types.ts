@@ -6,6 +6,8 @@ export interface FileInfo {
   version: number;
   indexed_lines: number;
   total_lines: number | null;
+  visual_lines: number;
+  folds_ready: boolean;
   index_complete: boolean;
   index_progress: number;
   dirty: boolean;
@@ -15,11 +17,15 @@ export interface FileInfo {
 
 export interface ViewportLine {
   line_number: number;
+  visual_line: number;
   text: string;
   byte_start: number;
   byte_end: number;
   deleted: boolean;
   truncated: boolean;
+  foldable: boolean;
+  collapsed: boolean;
+  fold_end_line: number | null;
   json_valid: boolean | null;
   json_error: string | null;
 }
@@ -27,10 +33,11 @@ export interface ViewportLine {
 export interface Viewport {
   session_id: string;
   version: number;
-  start_line: number;
+  start_visual: number;
   lines: ViewportLine[];
   indexed_lines: number;
   total_lines: number | null;
+  visual_lines: number;
   index_complete: boolean;
   index_progress: number;
 }

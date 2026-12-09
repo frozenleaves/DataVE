@@ -18,13 +18,25 @@ export const getSessionInfo = (sessionId: string) =>
 
 export const requestViewport = (
   sessionId: string,
-  startLine: number,
+  startVisual: number,
   count: number,
 ) =>
   invoke<Viewport>("request_viewport", {
     sessionId,
-    startLine,
+    startVisual,
     count,
+  });
+
+export const toggleFold = (sessionId: string, lineNumber: number) =>
+  invoke<FileInfo>("toggle_fold", {
+    sessionId,
+    lineNumber,
+  });
+
+export const revealLine = (sessionId: string, lineNumber: number) =>
+  invoke<number>("reveal_line", {
+    sessionId,
+    lineNumber,
   });
 
 export const editLine = (

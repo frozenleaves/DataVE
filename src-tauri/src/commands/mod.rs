@@ -72,7 +72,7 @@ pub async fn get_session_info(
 #[tauri::command]
 pub async fn request_viewport(
     session_id: String,
-    start_line: u64,
+    start_visual: u64,
     count: u64,
     state: State<'_, AppState>,
 ) -> Result<Viewport, String> {
@@ -82,7 +82,7 @@ pub async fn request_viewport(
             .lock()
             .map_err(|_| "document lock poisoned".to_string())?;
         document
-            .viewport(session_id, start_line, count)
+            .viewport(session_id, start_visual, count)
             .map_err(|error| error.to_string())
     })
     .await
@@ -193,6 +193,45 @@ pub async fn save_session(
             .map_err(|error| error.to_string())?;
         result.session_id = session_id;
         Ok::<SaveResult, String>(result)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn toggle_fold(
+    session_id: String,
+    line_number: u64,
+    state: State<'_, AppState>,
+) -> Result<FileInfo, String> {
+    let document = get_document(&state, &session_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut document = document
+            .lock()
+            .map_err(|_| "document lock poisoned".to_string())?;
+        document
+            .toggle_fold(line_number)
+            .map_err(|error| error.to_string())?;
+        Ok::<FileInfo, String>(document.info(session_id))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn reveal_line(
+    session_id: String,
+    line_number: u64,
+    state: State<'_, AppState>,
+) -> Result<u64, String> {
+    let document = get_document(&state, &session_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut document = document
+            .lock()
+            .map_err(|_| "document lock poisoned".to_string())?;
+        document
+            .reveal_line(line_number)
+            .map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| error.to_string())?
