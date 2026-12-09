@@ -28,9 +28,8 @@ optimization milestones.
 
 - Windows x64: `release/v0.1.0/windows-x64/DataVE.exe`, NSIS installer and
   portable ZIP, with `SHA256SUMS.txt`.
-- Linux x64: `release/v0.1.0/linux-x64/` AppImage and DEB, when built on
-  Linux/WSL.
-- macOS universal: build on macOS with
+- Linux x64: `release/v0.1.0/linux-x64/` AppImage and DEB.
+- macOS universal: not included in v0.1.0; build on macOS with
   `pnpm tauri build --target universal-apple-darwin --bundles dmg,app`.
 - Native CI for Windows, macOS and Linux is defined in
   `.gitea/workflows/release.yml`.
