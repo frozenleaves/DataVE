@@ -38,7 +38,9 @@
   row groups, and formats Arrow columns into table cells.
 - Selected columns are projected with `ProjectionMask`, so hidden columns are
   not decoded.
-- The next optimizations are predicate pushdown and a page/row-group LRU cache.
+- Decoded row-group batches are cached in a 64 MB byte-budget LRU keyed by
+  row group and projection.
+- The next optimizations are predicate pushdown and page-level caching.
 - The table is virtualized; rows outside the viewport are never sent to the
   WebView.
 - Edit overlay keyed by global row and column; values are validated with Arrow
@@ -52,7 +54,8 @@
 ## Memory governance
 
 - `mmap` virtual size is not process RSS.
-- Decoded caches use a configurable byte budget.
+- Decoded caches use a configurable byte budget. The current Parquet row-group
+  cache uses a fixed 64 MB budget.
 - IPC and worker queues are bounded and support cancellation.
 - Session close cancels work, drops mappings and clears caches.
 - Large inserted text may spill to temporary files.

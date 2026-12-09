@@ -93,7 +93,7 @@ pub async fn request_parquet_rows(
 ) -> Result<ParquetRows, String> {
     let document = get_parquet_document(&state, &session_id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let document = document
+        let mut document = document
             .lock()
             .map_err(|_| "document lock poisoned".to_string())?;
         document

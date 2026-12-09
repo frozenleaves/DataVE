@@ -10,7 +10,7 @@ use parquet::arrow::ProjectionMask;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::file::metadata::ParquetMetaData;
 use parquet::file::properties::WriterProperties;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -31,6 +31,84 @@ pub enum ParquetCoreError {
     InvalidCell(String),
 }
 
+const ROW_GROUP_CACHE_BUDGET: usize = 64 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct CacheKey {
+    row_group: usize,
+    columns: Option<Vec<usize>>,
+}
+
+struct CacheEntry {
+    batches: Arc<Vec<RecordBatch>>,
+    bytes: usize,
+}
+
+struct RowGroupCache {
+    entries: HashMap<CacheKey, CacheEntry>,
+    order: VecDeque<CacheKey>,
+    bytes: usize,
+    budget: usize,
+}
+
+impl RowGroupCache {
+    fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            bytes: 0,
+            budget: ROW_GROUP_CACHE_BUDGET,
+        }
+    }
+
+    fn get(&mut self, key: &CacheKey) -> Option<Arc<Vec<RecordBatch>>> {
+        let batches = self.entries.get(key)?.batches.clone();
+        self.touch(key);
+        Some(batches)
+    }
+
+    fn put(&mut self, key: CacheKey, batches: Arc<Vec<RecordBatch>>, bytes: usize) {
+        if bytes > self.budget {
+            return;
+        }
+
+        if let Some(previous) = self.entries.remove(&key) {
+            self.bytes = self.bytes.saturating_sub(previous.bytes);
+            self.order.retain(|item| item != &key);
+        }
+
+        while self.bytes.saturating_add(bytes) > self.budget {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(entry) = self.entries.remove(&oldest) {
+                self.bytes = self.bytes.saturating_sub(entry.bytes);
+            }
+        }
+
+        self.bytes = self.bytes.saturating_add(bytes);
+        self.entries
+            .insert(key.clone(), CacheEntry { batches, bytes });
+        self.order.push_back(key);
+    }
+
+    fn touch(&mut self, key: &CacheKey) {
+        self.order.retain(|item| item != key);
+        self.order.push_back(key.clone());
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+        self.bytes = 0;
+    }
+
+    #[cfg(test)]
+    fn memory_bytes(&self) -> usize {
+        self.bytes
+    }
+}
+
 #[derive(Debug, Clone)]
 struct ParquetEdit {
     row: u64,
@@ -45,6 +123,7 @@ pub struct ParquetDocument {
     schema: Arc<Schema>,
     metadata: Arc<ParquetMetaData>,
     row_group_starts: Vec<u64>,
+    cache: RowGroupCache,
     overlay: BTreeMap<u64, BTreeMap<usize, Option<String>>>,
     undo: Vec<ParquetEdit>,
     redo: Vec<ParquetEdit>,
@@ -75,6 +154,7 @@ impl ParquetDocument {
             schema,
             metadata,
             row_group_starts,
+            cache: RowGroupCache::new(),
             overlay: BTreeMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
@@ -134,7 +214,7 @@ impl ParquetDocument {
     }
 
     pub fn rows(
-        &self,
+        &mut self,
         session_id: String,
         start_row: u64,
         count: u64,
@@ -164,20 +244,11 @@ impl ParquetDocument {
         let mut rows = Vec::with_capacity(count);
 
         while rows.len() < count && row_group_index + 1 < self.row_group_starts.len() {
-            let file = File::open(&self.path)?;
-            let mut builder = ParquetRecordBatchReaderBuilder::try_new(file)?
-                .with_row_groups(vec![row_group_index])
-                .with_batch_size(256);
-            if let Some(columns) = columns.as_ref() {
-                let mask = ProjectionMask::roots(builder.parquet_schema(), columns.iter().copied());
-                builder = builder.with_projection(mask);
-            }
-            let reader = builder.build()?;
+            let batches = self.load_row_group(row_group_index, columns.as_deref())?;
             let group_start = self.row_group_starts[row_group_index];
 
             let mut row_in_group = 0u64;
-            for batch in reader {
-                let batch = batch?;
+            for batch in batches.iter() {
                 let formatters = batch
                     .columns()
                     .iter()
@@ -236,6 +307,39 @@ impl ParquetDocument {
             total_rows,
             rows,
         })
+    }
+
+    fn load_row_group(
+        &mut self,
+        row_group_index: usize,
+        columns: Option<&[usize]>,
+    ) -> Result<Arc<Vec<RecordBatch>>, ParquetCoreError> {
+        let key = CacheKey {
+            row_group: row_group_index,
+            columns: columns.map(ToOwned::to_owned),
+        };
+        if let Some(batches) = self.cache.get(&key) {
+            return Ok(batches);
+        }
+
+        let file = File::open(&self.path)?;
+        let mut builder = ParquetRecordBatchReaderBuilder::try_new(file)?
+            .with_row_groups(vec![row_group_index])
+            .with_batch_size(256);
+        if let Some(columns) = columns {
+            let mask = ProjectionMask::roots(builder.parquet_schema(), columns.iter().copied());
+            builder = builder.with_projection(mask);
+        }
+        let reader = builder.build()?;
+        let batches = reader.collect::<Result<Vec<_>, _>>()?;
+        let bytes = batches
+            .iter()
+            .flat_map(|batch| batch.columns())
+            .map(|column| column.get_array_memory_size())
+            .sum();
+        let batches = Arc::new(batches);
+        self.cache.put(key, batches.clone(), bytes);
+        Ok(batches)
     }
 
     pub fn set_cell(
@@ -360,6 +464,7 @@ impl ParquetDocument {
         self.schema = reopened.schema;
         self.metadata = reopened.metadata;
         self.row_group_starts = reopened.row_group_starts;
+        self.cache.clear();
         self.overlay.clear();
         self.undo.clear();
         self.redo.clear();
@@ -553,7 +658,7 @@ mod tests {
         document.save(Some(output.clone())).unwrap();
         assert!(!document.info("parquet".into()).dirty);
 
-        let reopened = ParquetDocument::open(&output).unwrap();
+        let mut reopened = ParquetDocument::open(&output).unwrap();
         assert_eq!(
             reopened
                 .info("parquet".into())
@@ -573,7 +678,7 @@ mod tests {
         let path = dir.path().join("sample.parquet");
         write_fixture(&path);
 
-        let document = ParquetDocument::open(&path).unwrap();
+        let mut document = ParquetDocument::open(&path).unwrap();
         let info = document.info("parquet".into());
         assert_eq!(info.format, "parquet");
         assert_eq!(info.total_lines, Some(4));
@@ -585,6 +690,10 @@ mod tests {
         assert_eq!(rows.rows[0][0].as_deref(), Some("1"));
         assert_eq!(rows.rows[0][1].as_deref(), Some("a"));
         assert_eq!(rows.rows[1][1], None);
+        let cache_bytes = document.cache.memory_bytes();
+        assert!(cache_bytes > 0);
+        let _ = document.rows("parquet".into(), 1, 3, None).unwrap();
+        assert_eq!(document.cache.memory_bytes(), cache_bytes);
 
         let rows = document.rows("parquet".into(), 2, 3, None).unwrap();
         assert_eq!(rows.rows.len(), 3);

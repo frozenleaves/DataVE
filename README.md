@@ -17,6 +17,7 @@ The current milestone implements the first vertical slice:
 - Parquet table view with footer/schema/row-group metadata loading
 - Parquet virtual scrolling across row groups
 - Parquet column projection with an in-header column picker
+- Bounded 64 MB LRU cache for decoded row-group batches
 - Parquet cell edit overlay with undo/redo and streaming rewrite save
 - Atomic replace for text and Parquet saves
 
@@ -88,7 +89,7 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 - JSON folding covers container depths up to 8 and is disabled while the document has unsaved edits.
 - Lines longer than 64 KiB are shown as truncated previews and are not inline-editable yet.
 - Parquet saves currently rewrite and re-encode the whole file; unmodified row-group byte passthrough is next.
-- The Parquet reader projects selected columns but still decodes whole visible row groups; page/row-group caching and filtering are next.
+- The Parquet reader projects selected columns and caches decoded row-group batches in a fixed 64 MB LRU; filtering and page-level caching are next.
 - Parquet editing supports scalar cast-compatible column types; nested/list columns are not editable yet.
 
 See [docs/architecture.md](docs/architecture.md) for the target design.

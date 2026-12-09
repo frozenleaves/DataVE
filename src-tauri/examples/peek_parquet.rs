@@ -4,7 +4,7 @@ fn main() {
     let path = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "sample.parquet".to_string());
-    let document = ParquetDocument::open(&path).unwrap();
+    let mut document = ParquetDocument::open(&path).unwrap();
     let info = document.info("peek".to_string());
     println!("columns={:?}", info.columns);
     println!("row_groups={:?}", info.row_groups);
