@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.1.0"
+    [string]$Version = "0.1.1"
 )
 
 $ErrorActionPreference = "Stop"
@@ -21,11 +21,12 @@ New-Item -ItemType Directory -Force -Path $releaseDir, $portableDir | Out-Null
 Copy-Item -LiteralPath $exe -Destination (Join-Path $releaseDir "DataVE.exe")
 Copy-Item -LiteralPath $exe -Destination (Join-Path $portableDir "DataVE.exe")
 Copy-Item -LiteralPath (Join-Path $root "README.md") -Destination $portableDir
+Copy-Item -LiteralPath (Join-Path $root "README_en.md") -Destination $portableDir
 Copy-Item -LiteralPath (Join-Path $root "docs\acceptance.md") -Destination $portableDir
 Copy-Item -LiteralPath (Join-Path $root "docs\release-notes\v$Version.md") -Destination $releaseDir
 Copy-Item -LiteralPath (Join-Path $root "docs\release-notes\v$Version.md") -Destination $portableDir
 
-$installer = Get-ChildItem -LiteralPath (Join-Path $targetDir "bundle\nsis") -Filter "*setup.exe" -ErrorAction SilentlyContinue |
+$installer = Get-ChildItem -LiteralPath (Join-Path $targetDir "bundle\nsis") -Filter "*$Version*setup.exe" -ErrorAction SilentlyContinue |
     Select-Object -First 1
 if ($installer) {
     Copy-Item -LiteralPath $installer.FullName -Destination $releaseDir

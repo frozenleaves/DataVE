@@ -1,105 +1,104 @@
 # DataVE
 
-DataVE is a cross-platform, memory-bounded viewer/editor for large JSON, JSONL and Parquet files.
+[简体中文](README.md) | [English](README_en.md)
 
-The current milestone implements the first vertical slice:
+DataVE 是一个跨平台、内存可控的大文件 JSON / JSONL / Parquet 查看与编辑器。
 
-- Tauri 2 desktop shell with React + TypeScript UI
-- Typora-like minimal layout: menu bar, open-file sidebar, full-width editor
-- Multi-file sessions with per-file dirty state
-- Rust core using read-only memory mapping
-- Background line-index construction for JSON and JSONL
-- Virtualized JSON / JSONL viewport with line numbers and syntax colors
-- Depth-limited JSON object/array folding with Rust-owned visual line mapping
-- Streaming full-file search with result navigation
-- Line edit/delete for both formats; append for JSONL
-- Streaming save to a temporary file followed by atomic replacement
-- Parquet table view with footer/schema/row-group metadata loading
-- Parquet virtual scrolling across row groups
-- Parquet column projection with an in-header column picker
-- Bounded 64 MB LRU cache for decoded row-group batches
-- Parquet cell edit overlay with undo/redo and streaming rewrite save
-- Atomic replace for text and Parquet saves
+当前版本已经完成第一条可用产品链路：
 
-Parquet row-group passthrough, filtering and cache budgeting are the next
-optimization milestones.
+- Tauri 2 桌面外壳，React + TypeScript 前端
+- Typora 风格极简布局：菜单栏、文件侧栏、全宽编辑区
+- 多文件会话，按文件保存未保存状态
+- Rust 核心使用只读内存映射读取大文件
+- JSON / JSONL 后台行索引
+- JSON / JSONL 虚拟化行视图、行号与语法着色
+- 有深度上限的 JSON 对象/数组折叠，Rust 维护折叠区间和可视行映射
+- 流式全文件搜索与结果跳转
+- JSON / JSONL 行编辑、删除；JSONL 追加记录
+- 流式写入临时文件，fsync 后原子替换
+- Parquet 表头、Schema、行组元数据读取
+- Parquet 虚拟表格、行组导航
+- Parquet 列投影、列选择器、可拖拽列宽
+- 64 MB 有界 LRU 行组解码缓存
+- Parquet 单元格编辑覆盖层、撤销/重做、流式重写保存
+- JSON / JSONL / Parquet 保存均使用原子替换
 
-## Release v0.1.0
+Parquet 的过滤条件下推、未修改行组字节级透传和更细粒度缓存是后续优化方向。
 
-Release page: <http://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.0>
+## 发布 v0.1.1
 
-- Windows x64: `release/v0.1.0/windows-x64/DataVE.exe`, NSIS installer and
-  portable ZIP, with `SHA256SUMS.txt`.
-- Linux x64: `release/v0.1.0/linux-x64/` AppImage and DEB.
-- macOS universal: not included in v0.1.0; build on macOS with
-  `pnpm tauri build --target universal-apple-darwin --bundles dmg,app`.
-- Native CI for Windows, macOS and Linux is defined in
-  `.gitea/workflows/release.yml`.
-- Packaging and signing notes: [docs/releasing.md](docs/releasing.md).
+发布页：<http://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.1>
 
-## UI
+- Windows x64：`DataVE.exe`、NSIS 安装包、便携 ZIP
+- Linux x64：AppImage、DEB
+- macOS universal：需要在 macOS + Xcode 环境构建；仓库已提供原生 CI 配置
+- 本版本更新了 VE 图标，并提供中文 / 英文 README
 
-- Top menus: 文件 / 编辑 / 查找
-- Left sidebar: open files with size, line count and dirty marker
-- Main pane: virtualized JSON / JSONL lines with line numbers and syntax colors
-- Custom virtual scrollbar for multi-million-line files, avoiding browser height limits
-- JSON fold arrows in the gutter collapse object/array ranges
-- Double-click a line to edit or delete it
-- Parquet files open as a virtualized table with schema type headers
-- The `列` control selects which Parquet columns are decoded and displayed
-- Parquet column widths are draggable
-- Click a Parquet cell to inspect its full content; copy or edit from the inspector
-- The `行组` control jumps to any Parquet row group and shows its size
-- Double-click a Parquet cell to edit it; blank input means `null`
-- The Parquet status line reports the current row-group cache size
-- `Ctrl+F` opens the find bar; `F3` / `Shift+F3` moves between hits
+产物默认输出到 `release/v0.1.1/`。打包和签名说明见 [docs/releasing.md](docs/releasing.md)。
 
-## Architecture
+## 界面
+
+- 顶部只有 `文件 / 编辑 / 查找`
+- 左侧显示打开的文件、大小、行数和未保存标记
+- 主区域是虚拟化 JSON / JSONL 行视图，带行号和语法着色
+- 自定义虚拟滚动条，支持数百万行而不会触发浏览器原生高度上限
+- JSON 折叠箭头位于左侧 gutter，可折叠对象/数组区间
+- 双击行进行编辑或删除
+- Parquet 以虚拟化表格打开，表头显示 Schema 类型
+- `列` 控制需要解码和显示的 Parquet 列
+- Parquet 列宽可拖拽调整
+- 单击 Parquet 单元格查看完整内容，可复制或继续编辑
+- `行组` 可跳转到任意 Parquet 行组，并显示行数和压缩大小
+- 双击 Parquet 单元格直接编辑；空输入表示 `null`
+- Parquet 状态栏显示当前行组缓存大小
+- `Ctrl+F` 打开查找栏；`F3` / `Shift+F3` 在命中项之间跳转
+
+## 架构
 
 ```text
 WebView (React)
-  └─ virtualized viewport / editing UI
+  └─ 虚拟化视口 / 编辑 UI
         │ typed Tauri commands
 Rust core
   ├─ mmap-backed JSON / JSONL document
-  ├─ background line + fold index
-  ├─ Rust-owned collapsed ranges and visual line mapping
-  ├─ edit overlay + undo/redo
-  ├─ viewport queries
-  ├─ Parquet footer/schema/row-group index
-  ├─ Parquet cell overlay + undo/redo
-  └─ streaming atomic save
+  ├─ 后台行索引 + 折叠索引
+  ├─ Rust 维护的折叠区间和可视行映射
+  ├─ 编辑覆盖层 + 撤销/重做
+  ├─ 视口查询
+  ├─ Parquet footer / schema / row-group 索引
+  ├─ Parquet 单元格覆盖层 + 撤销/重做
+  └─ 流式原子保存
 ```
 
-The UI never receives the whole file. Rust returns only the visible line range.
+前端不会接收整个文件。Rust 只返回当前可见行/行范围。
 
-## Prerequisites
+## 环境要求
 
-- Rust stable (64-bit)
+- Rust stable（64 位）
 - Node.js LTS
 - pnpm
-- Tauri 2 platform prerequisites:
-  - Windows: WebView2
-  - macOS: Xcode command line tools
-  - Linux: WebKitGTK and related system libraries
+- Tauri 2 平台依赖：
+  - Windows：WebView2
+  - macOS：Xcode Command Line Tools
+  - Linux：WebKitGTK 4.1 及相关系统库
 
-## Development
+## 开发
 
 ```powershell
 pnpm install
 pnpm tauri dev
 ```
 
-The repository includes exFAT-safe pnpm settings (`nodeLinker: hoisted`) because the development drive does not support symlinks.
+仓库包含 exFAT 安全的 pnpm 配置（`nodeLinker: hoisted`），因为开发盘不支持符号链接。
 
-## Measured locally
+## 本机实测
 
-These are development-machine observations, not guarantees:
+以下为开发机观测值，不构成性能保证：
 
-- 1 GB JSONL, 6,225,008 lines: open 0 ms, first viewport 32 ms, full line index 1.82 s.
-- 1 GB Parquet, 12,000,000 rows, 184 row groups: open 4 ms, first viewport 56 ms, middle jump 29 ms, cached repeat 0 ms, last jump 10 ms, row-group cache 15.5 MB.
+- 1 GB JSONL，6,225,008 行：打开 0 ms，首屏 32 ms，完整行索引 1.82 s
+- 1 GB Parquet，12,000,000 行，184 个行组：打开 4 ms，首屏 56 ms，中间跳转 29 ms，缓存命中 0 ms，末尾跳转 10 ms，行组缓存 15.5 MB
 
-## Checks
+## 检查
 
 ```powershell
 pnpm build
@@ -107,7 +106,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
-Large-file benchmark harnesses are ignored by default:
+大文件基准默认被忽略：
 
 ```powershell
 $env:DATAVE_BENCH_FILE='F:\DataVE\testdata\bench-1gb.jsonl'
@@ -117,16 +116,14 @@ $env:DATAVE_BENCH_PARQUET='F:\DataVE\testdata\bench-1gb.parquet'
 cargo test --manifest-path src-tauri/Cargo.toml --test parquet_bench -- --ignored --nocapture
 ```
 
-## Current limitations
+## 当前限制
 
-- Line edits reject raw newline characters.
-- JSON editing is currently line-level; minified-JSON virtualization is not implemented yet.
-- JSON folding covers container depths up to 8 and is disabled while the document has unsaved edits.
-- Lines longer than 64 KiB are shown as truncated previews and are not inline-editable yet.
-- Parquet saves currently rewrite and re-encode the whole file; unmodified row-group byte passthrough is next.
-- The Parquet reader projects selected columns and caches decoded row-group batches in a fixed 64 MB LRU; filtering and page-level caching are next.
-- Parquet editing supports scalar cast-compatible column types; nested/list columns are not editable yet.
+- 行编辑会拒绝原始换行字符
+- JSON 编辑目前是行级编辑；单行 minified JSON 的虚拟结构视图尚未实现
+- JSON 折叠深度最多 8 层，文档有未保存修改时暂时禁用
+- 超过 64 KiB 的行只显示截断预览，暂不支持行内编辑
+- Parquet 保存目前会重写并重新编码整个文件；未修改行组字节级透传仍在后续计划中
+- Parquet 当前按列投影，并使用固定 64 MB 的 LRU 缓存；过滤和页级缓存仍在后续计划中
+- Parquet 编辑支持标量且可转换的列类型；嵌套/list 列暂不可编辑
 
-See [docs/architecture.md](docs/architecture.md) for the target design and
-[docs/acceptance.md](docs/acceptance.md) for the delivered scope and known
-limitations.
+架构设计见 [docs/architecture.md](docs/architecture.md)，交付范围和已知限制见 [docs/acceptance.md](docs/acceptance.md)。
