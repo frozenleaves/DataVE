@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   EditResult,
   FileInfo,
+  ParquetRows,
   SaveResult,
   SearchResult,
   Viewport,
@@ -12,6 +13,9 @@ export const openJsonl = (path: string) =>
 
 export const openJson = (path: string) =>
   invoke<FileInfo>("open_json", { path });
+
+export const openParquet = (path: string) =>
+  invoke<FileInfo>("open_parquet", { path });
 
 export const getSessionInfo = (sessionId: string) =>
   invoke<FileInfo>("get_session_info", { sessionId });
@@ -24,6 +28,17 @@ export const requestViewport = (
   invoke<Viewport>("request_viewport", {
     sessionId,
     startVisual,
+    count,
+  });
+
+export const requestParquetRows = (
+  sessionId: string,
+  startRow: number,
+  count: number,
+) =>
+  invoke<ParquetRows>("request_parquet_rows", {
+    sessionId,
+    startRow,
     count,
   });
 

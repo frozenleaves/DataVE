@@ -13,6 +13,28 @@ export interface FileInfo {
   dirty: boolean;
   undo_depth: number;
   redo_depth: number;
+  columns: ParquetColumn[] | null;
+  row_groups: ParquetRowGroup[] | null;
+}
+
+export interface ParquetColumn {
+  name: string;
+  data_type: string;
+  nullable: boolean;
+}
+
+export interface ParquetRowGroup {
+  index: number;
+  rows: number;
+  compressed_size: number;
+  total_byte_size: number;
+}
+
+export interface ParquetRows {
+  session_id: string;
+  start_row: number;
+  total_rows: number;
+  rows: (string | null)[][];
 }
 
 export interface ViewportLine {

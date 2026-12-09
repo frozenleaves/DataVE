@@ -4,6 +4,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { FindBar } from "./components/FindBar";
 import { JsonlViewer } from "./components/JsonlViewer";
 import { MenuBar, type MenuDefinition } from "./components/MenuBar";
+import { ParquetViewer } from "./components/ParquetViewer";
 import { RecordEditor } from "./components/RecordEditor";
 import { Sidebar } from "./components/Sidebar";
 import {
@@ -14,7 +15,9 @@ import {
   getSessionInfo,
   openJson,
   openJsonl,
+  openParquet,
   redo,
+  requestParquetRows,
   requestViewport,
   revealLine,
   saveSession,
@@ -25,6 +28,7 @@ import {
 import { filePathName, formatBytes, lineCountLabel } from "./lib/format";
 import type {
   FileInfo,
+  ParquetRows,
   SearchHit,
   SearchResult,
   Viewport,
@@ -40,10 +44,15 @@ function isJsonDocument(path: string): boolean {
   return path.toLowerCase().endsWith(".json");
 }
 
+function isParquetDocument(path: string): boolean {
+  return path.toLowerCase().endsWith(".parquet");
+}
+
 export default function App() {
   const [files, setFiles] = useState<FileInfo[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [viewport, setViewport] = useState<Viewport | null>(null);
+  const [parquetRows, setParquetRows] = useState<ParquetRows | null>(null);
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -87,12 +96,33 @@ export default function App() {
       const requestId = ++viewportRequestRef.current;
       setLoading(true);
       try {
-        const nextViewport = await requestViewport(session, startVisual, count);
-        if (
-          requestId === viewportRequestRef.current &&
-          activeIdRef.current === session
-        ) {
-          setViewport(nextViewport);
+        const file = filesRef.current.find(
+          (item) => item.session_id === session,
+        );
+        if (file?.format === "parquet") {
+          const nextRows = await requestParquetRows(
+            session,
+            startVisual,
+            count,
+          );
+          if (
+            requestId === viewportRequestRef.current &&
+            activeIdRef.current === session
+          ) {
+            setParquetRows(nextRows);
+          }
+        } else {
+          const nextViewport = await requestViewport(
+            session,
+            startVisual,
+            count,
+          );
+          if (
+            requestId === viewportRequestRef.current &&
+            activeIdRef.current === session
+          ) {
+            setViewport(nextViewport);
+          }
         }
       } catch (reason) {
         if (requestId === viewportRequestRef.current) {
@@ -160,6 +190,7 @@ export default function App() {
     activeIdRef.current = sessionId;
     setActiveId(sessionId);
     setViewport(null);
+    setParquetRows(null);
     setSelectedLine(null);
     setEditingLine(null);
     setEditorMode(null);
@@ -176,9 +207,13 @@ export default function App() {
       const selected = await open({
         multiple: true,
         filters: [
-          { name: "JSON / JSONL 文件", extensions: ["json", "jsonl", "ndjson"] },
+          {
+            name: "数据文件",
+            extensions: ["json", "jsonl", "ndjson", "parquet"],
+          },
           { name: "JSON 文件", extensions: ["json"] },
           { name: "JSONL 文件", extensions: ["jsonl", "ndjson"] },
+          { name: "Parquet 文件", extensions: ["parquet"] },
           { name: "所有文件", extensions: ["*"] },
         ],
       });
@@ -200,9 +235,11 @@ export default function App() {
           continue;
         }
 
-        const info = isJsonDocument(path)
-          ? await openJson(path)
-          : await openJsonl(path);
+        const info = isParquetDocument(path)
+          ? await openParquet(path)
+          : isJsonDocument(path)
+            ? await openJson(path)
+            : await openJsonl(path);
         filesRef.current = [...filesRef.current, info];
         setFiles((current) => [...current, info]);
         last = info;
@@ -253,6 +290,7 @@ export default function App() {
         activeIdRef.current = null;
         setActiveId(null);
         setViewport(null);
+        setParquetRows(null);
         setSelectedLine(null);
         setEditingLine(null);
         setEditorMode(null);
@@ -265,6 +303,7 @@ export default function App() {
   }
 
   function openEditLine(line: ViewportLine) {
+    if (activeInfo?.format === "parquet") return;
     setSelectedLine(line);
     setEditingLine(line);
     setEditorMode("edit");
@@ -274,6 +313,7 @@ export default function App() {
 
   function openAppend() {
     if (!activeInfo || !activeInfo.index_complete) return;
+    if (activeInfo.format === "parquet") return;
     if (activeInfo.format === "json") {
       setError("单文档 JSON 不支持追加记录，请直接编辑现有行。");
       return;
@@ -286,7 +326,7 @@ export default function App() {
 
   async function saveEditor() {
     const info = activeInfo;
-    if (!info || !editorMode) return;
+    if (!info || !editorMode || info.format === "parquet") return;
     if (!editText.trim()) {
       setEditorError("记录不能为空。");
       return;
@@ -355,7 +395,7 @@ export default function App() {
 
   async function deleteEditingLine() {
     const info = activeInfo;
-    if (!info || !editingLine) return;
+    if (!info || !editingLine || info.format === "parquet") return;
     if (!window.confirm(`确定删除第 ${editingLine.line_number} 行吗？`)) {
       return;
     }
@@ -409,7 +449,7 @@ export default function App() {
     const info = filesRef.current.find(
       (file) => file.session_id === activeIdRef.current,
     );
-    if (!info || !info.index_complete) return;
+    if (!info || !info.index_complete || info.format === "parquet") return;
 
     setBusy(true);
     setError(null);
@@ -428,14 +468,18 @@ export default function App() {
 
   async function handleSaveAs() {
     const info = activeInfo;
-    if (!info) return;
+    if (!info || info.format === "parquet") return;
     try {
       const target = await save({
         defaultPath: info.path,
         filters: [
-          { name: "JSON / JSONL 文件", extensions: ["json", "jsonl", "ndjson"] },
+          {
+            name: "数据文件",
+            extensions: ["json", "jsonl", "ndjson", "parquet"],
+          },
           { name: "JSON 文件", extensions: ["json"] },
           { name: "JSONL 文件", extensions: ["jsonl", "ndjson"] },
+          { name: "Parquet 文件", extensions: ["parquet"] },
           { name: "所有文件", extensions: ["*"] },
         ],
       });
@@ -457,7 +501,7 @@ export default function App() {
 
   async function handleUndo() {
     const info = activeInfo;
-    if (!info || !info.index_complete) return;
+    if (!info || !info.index_complete || info.format === "parquet") return;
     setBusy(true);
     setError(null);
     try {
@@ -473,7 +517,7 @@ export default function App() {
 
   async function handleRedo() {
     const info = activeInfo;
-    if (!info || !info.index_complete) return;
+    if (!info || !info.index_complete || info.format === "parquet") return;
     setBusy(true);
     setError(null);
     try {
@@ -489,7 +533,7 @@ export default function App() {
 
   async function handleToggleFold(line: ViewportLine) {
     const info = activeInfo;
-    if (!info) return;
+    if (!info || info.format === "parquet") return;
     setBusy(true);
     setError(null);
     try {
@@ -515,7 +559,7 @@ export default function App() {
 
   async function jumpToHit(hit: SearchHit) {
     const info = activeInfo;
-    if (!info) return;
+    if (!info || info.format === "parquet") return;
     try {
       const visualLine = await revealLine(info.session_id, hit.line_number);
       const latest = await getSessionInfo(info.session_id);
@@ -530,7 +574,7 @@ export default function App() {
 
   async function runSearch(query: string) {
     const info = activeInfo;
-    if (!info || !info.index_complete) return;
+    if (!info || !info.index_complete || info.format === "parquet") return;
     if (!query) {
       setFindResults(null);
       setFindIndex(0);
@@ -561,6 +605,7 @@ export default function App() {
   }
 
   function findNext() {
+    if (activeInfo?.format === "parquet") return;
     setFindOpen(true);
     if (!findQuery) return;
     if (!findResults || lastFindQuery !== findQuery) {
@@ -574,6 +619,7 @@ export default function App() {
   }
 
   function findPrev() {
+    if (activeInfo?.format === "parquet") return;
     setFindOpen(true);
     if (!findQuery) return;
     if (!findResults || lastFindQuery !== findQuery) {
@@ -621,7 +667,9 @@ export default function App() {
         }
       } else if (modifier && event.key.toLowerCase() === "f") {
         event.preventDefault();
-        if (activeInfo?.index_complete) setFindOpen(true);
+        if (activeInfo?.index_complete && activeInfo.format !== "parquet") {
+          setFindOpen(true);
+        }
       } else if (
         modifier &&
         !isTyping &&
@@ -661,16 +709,20 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   });
 
+  const isParquet = activeInfo?.format === "parquet";
   const canSave =
     Boolean(activeInfo?.dirty) &&
     Boolean(activeInfo?.index_complete) &&
+    !isParquet &&
     !busy;
   const canUndo =
     Boolean(activeInfo?.index_complete) &&
+    !isParquet &&
     (activeInfo?.undo_depth ?? 0) > 0 &&
     !busy;
   const canRedo =
     Boolean(activeInfo?.index_complete) &&
+    !isParquet &&
     (activeInfo?.redo_depth ?? 0) > 0 &&
     !busy;
   const highlightLine =
@@ -698,7 +750,8 @@ export default function App() {
           label: "另存为…",
           shortcut: "Ctrl+Shift+S",
           onSelect: () => void handleSaveAs(),
-          disabled: !activeInfo || !activeInfo.index_complete || busy,
+          disabled:
+            !activeInfo || !activeInfo.index_complete || isParquet || busy,
         },
         "separator",
         {
@@ -732,7 +785,7 @@ export default function App() {
             if (selectedLine) openEditLine(selectedLine);
           },
           disabled:
-            !selectedLine || !activeInfo?.index_complete || busy,
+            !selectedLine || !activeInfo?.index_complete || isParquet || busy,
         },
         {
           label: "追加记录…",
@@ -740,6 +793,7 @@ export default function App() {
           disabled:
             !activeInfo?.index_complete ||
             activeInfo?.format === "json" ||
+            isParquet ||
             busy,
         },
       ],
@@ -751,21 +805,23 @@ export default function App() {
           label: "查找…",
           shortcut: "Ctrl+F",
           onSelect: () => {
-            if (activeInfo?.index_complete) setFindOpen(true);
+            if (activeInfo?.index_complete && activeInfo.format !== "parquet") {
+          setFindOpen(true);
+        }
           },
-          disabled: !activeInfo?.index_complete,
+          disabled: !activeInfo?.index_complete || isParquet,
         },
         {
           label: "查找下一个",
           shortcut: "F3",
           onSelect: findNext,
-          disabled: !activeInfo?.index_complete,
+          disabled: !activeInfo?.index_complete || isParquet,
         },
         {
           label: "查找上一个",
           shortcut: "Shift+F3",
           onSelect: findPrev,
-          disabled: !activeInfo?.index_complete,
+          disabled: !activeInfo?.index_complete || isParquet,
         },
       ],
     },
@@ -821,49 +877,60 @@ export default function App() {
           )}
 
           {activeInfo ? (
-            <>
+            activeInfo.format === "parquet" ? (
               <div className="viewer-container">
-                <JsonlViewer
+                <ParquetViewer
                   info={activeInfo}
-                  viewport={viewport}
+                  data={parquetRows}
                   loading={loading}
-                  scrollToVisual={scrollToVisual}
-                  selectedLineNumber={selectedLine?.line_number ?? null}
-                  highlightLineNumber={highlightLine}
                   onRangeChange={handleRangeChange}
-                  onSelectLine={setSelectedLine}
-                  onEditLine={openEditLine}
-                  onToggleFold={(line) => void handleToggleFold(line)}
                 />
               </div>
+            ) : (
+              <>
+                <div className="viewer-container">
+                  <JsonlViewer
+                    info={activeInfo}
+                    viewport={viewport}
+                    loading={loading}
+                    scrollToVisual={scrollToVisual}
+                    selectedLineNumber={selectedLine?.line_number ?? null}
+                    highlightLineNumber={highlightLine}
+                    onRangeChange={handleRangeChange}
+                    onSelectLine={setSelectedLine}
+                    onEditLine={openEditLine}
+                    onToggleFold={(line) => void handleToggleFold(line)}
+                  />
+                </div>
 
-              {editorMode && (
-                <RecordEditor
-                  mode={editorMode}
-                  lineNumber={editingLine?.line_number ?? null}
-                  value={editText}
-                  busy={busy}
-                  error={editorError}
-                  onValueChange={(value) => {
-                    setEditText(value);
-                    if (editorError) setEditorError(null);
-                  }}
-                  onSave={() => void saveEditor()}
-                  onDelete={() => void deleteEditingLine()}
-                  onClose={() => {
-                    setEditorMode(null);
-                    setEditingLine(null);
-                    setEditText("");
-                    setEditorError(null);
-                  }}
-                />
-              )}
-            </>
+                {editorMode && (
+                  <RecordEditor
+                    mode={editorMode}
+                    lineNumber={editingLine?.line_number ?? null}
+                    value={editText}
+                    busy={busy}
+                    error={editorError}
+                    onValueChange={(value) => {
+                      setEditText(value);
+                      if (editorError) setEditorError(null);
+                    }}
+                    onSave={() => void saveEditor()}
+                    onDelete={() => void deleteEditingLine()}
+                    onClose={() => {
+                      setEditorMode(null);
+                      setEditingLine(null);
+                      setEditText("");
+                      setEditorError(null);
+                    }}
+                  />
+                )}
+              </>
+            )
           ) : (
             <div className="welcome">
               <p className="welcome-title">打开一个文件开始</p>
               <p className="welcome-sub">
-                JSON 与 JSONL 已支持，Parquet 将在后续里程碑接入
+                JSON、JSONL 与 Parquet 只读视图已支持
               </p>
               <button
                 type="button"
@@ -884,18 +951,34 @@ export default function App() {
         </span>
         <span className="status-meta">
           {activeInfo
-            ? `${formatBytes(activeInfo.file_size)} · ${lineCountLabel(
-                activeInfo.total_lines,
-                activeInfo.indexed_lines,
-                activeInfo.index_complete,
-              )}`
+            ? activeInfo.format === "parquet"
+              ? `${formatBytes(activeInfo.file_size)} · ${(
+                  activeInfo.total_lines ?? 0
+                ).toLocaleString()} 行 · ${activeInfo.columns?.length ?? 0} 列`
+              : `${formatBytes(activeInfo.file_size)} · ${lineCountLabel(
+                  activeInfo.total_lines,
+                  activeInfo.indexed_lines,
+                  activeInfo.index_complete,
+                )}`
             : ""}
         </span>
         <span className="status-spacer" />
         {loading && <span className="status-muted">载入中…</span>}
         {activeInfo && (
-          <span className={activeInfo.dirty ? "status-dirty" : "status-saved"}>
-            {activeInfo.dirty ? "已修改" : "已保存"}
+          <span
+            className={
+              activeInfo.format === "parquet"
+                ? "status-muted"
+                : activeInfo.dirty
+                  ? "status-dirty"
+                  : "status-saved"
+            }
+          >
+            {activeInfo.format === "parquet"
+              ? "只读"
+              : activeInfo.dirty
+                ? "已修改"
+                : "已保存"}
           </span>
         )}
         <span className="status-muted">{status}</span>

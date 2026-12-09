@@ -34,10 +34,14 @@
 ### Parquet
 
 - Read footer, schema and row-group metadata first.
-- Column projection, predicate pushdown and page/row-group LRU cache.
-- Canvas virtual grid receives only visible Arrow batches.
+- The current MVP maps a visual row to a row group, decodes only the visible
+  row groups, and formats Arrow columns into table cells.
+- The next optimization adds column projection, predicate pushdown and a
+  page/row-group LRU cache.
+- The table is virtualized; rows outside the viewport are never sent to the
+  WebView.
 - Edit overlay keyed by row group, row index and column.
-- Save rewrites a new Parquet file and applies the overlay while streaming.
+- Save will rewrite a new Parquet file and apply the overlay while streaming.
 
 ## Memory governance
 

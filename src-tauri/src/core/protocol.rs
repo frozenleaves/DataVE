@@ -16,6 +16,8 @@ pub struct FileInfo {
     pub dirty: bool,
     pub undo_depth: u64,
     pub redo_depth: u64,
+    pub columns: Option<Vec<ParquetColumn>>,
+    pub row_groups: Option<Vec<ParquetRowGroup>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -61,6 +63,29 @@ pub struct SaveResult {
     pub path: String,
     pub file_size: u64,
     pub version: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ParquetColumn {
+    pub name: String,
+    pub data_type: String,
+    pub nullable: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ParquetRowGroup {
+    pub index: usize,
+    pub rows: u64,
+    pub compressed_size: u64,
+    pub total_byte_size: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ParquetRows {
+    pub session_id: String,
+    pub start_row: u64,
+    pub total_rows: u64,
+    pub rows: Vec<Vec<Option<String>>>,
 }
 
 #[derive(Debug, Clone, Serialize)]

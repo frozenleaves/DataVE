@@ -1,5 +1,6 @@
 use crate::core::{
-    DocumentKind, EditResult, FileInfo, JsonlDocument, SaveResult, SearchResult, Viewport,
+    DocumentKind, EditResult, FileInfo, JsonlDocument, ParquetDocument, ParquetRows, SaveResult,
+    SearchResult, Viewport,
 };
 use crate::state::AppState;
 use std::path::PathBuf;
@@ -9,16 +10,37 @@ use tauri::State;
 
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
+fn next_session_id(prefix: &str) -> String {
+    format!(
+        "{prefix}-{}-{}",
+        std::process::id(),
+        NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
 type SharedDocument = Arc<Mutex<JsonlDocument>>;
 
 fn get_document(state: &AppState, session_id: &str) -> Result<SharedDocument, String> {
     state
-        .sessions
+        .text_sessions
         .lock()
         .map_err(|_| "session manager poisoned".to_string())?
         .get(session_id)
         .cloned()
-        .ok_or_else(|| format!("unknown session: {session_id}"))
+        .ok_or_else(|| format!("unknown text session: {session_id}"))
+}
+
+fn get_parquet_document(
+    state: &AppState,
+    session_id: &str,
+) -> Result<Arc<ParquetDocument>, String> {
+    state
+        .parquet_sessions
+        .lock()
+        .map_err(|_| "session manager poisoned".to_string())?
+        .get(session_id)
+        .cloned()
+        .ok_or_else(|| format!("unknown parquet session: {session_id}"))
 }
 
 async fn open_document(
@@ -33,14 +55,49 @@ async fn open_document(
             .map_err(|error| error.to_string())?
             .map_err(|error| error.to_string())?;
 
-    let session_id = format!("doc-{}", NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed));
+    let session_id = next_session_id("doc");
     let info = document.info(session_id.clone());
     let mut sessions = state
-        .sessions
+        .text_sessions
         .lock()
         .map_err(|_| "session manager poisoned".to_string())?;
     sessions.insert(session_id, Arc::new(Mutex::new(document)));
     Ok(info)
+}
+
+#[tauri::command]
+pub async fn open_parquet(path: String, state: State<'_, AppState>) -> Result<FileInfo, String> {
+    let path = PathBuf::from(path);
+    let document = tauri::async_runtime::spawn_blocking(move || ParquetDocument::open(path))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+
+    let session_id = next_session_id("parquet");
+    let info = document.info(session_id.clone());
+    let mut sessions = state
+        .parquet_sessions
+        .lock()
+        .map_err(|_| "session manager poisoned".to_string())?;
+    sessions.insert(session_id, Arc::new(document));
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn request_parquet_rows(
+    session_id: String,
+    start_row: u64,
+    count: u64,
+    state: State<'_, AppState>,
+) -> Result<ParquetRows, String> {
+    let document = get_parquet_document(&state, &session_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        document
+            .rows(session_id, start_row, count)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -259,12 +316,20 @@ pub async fn search_jsonl(
 
 #[tauri::command]
 pub fn close_session(session_id: String, state: State<'_, AppState>) -> Result<(), String> {
-    let removed = state
-        .sessions
+    let removed_text = state
+        .text_sessions
         .lock()
         .map_err(|_| "session manager poisoned".to_string())?
         .remove(&session_id);
-    removed
-        .map(|_| ())
-        .ok_or_else(|| format!("unknown session: {session_id}"))
+    let removed_parquet = state
+        .parquet_sessions
+        .lock()
+        .map_err(|_| "session manager poisoned".to_string())?
+        .remove(&session_id);
+
+    if removed_text.is_some() || removed_parquet.is_some() {
+        Ok(())
+    } else {
+        Err(format!("unknown session: {session_id}"))
+    }
 }
