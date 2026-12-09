@@ -586,23 +586,40 @@ textarea:focus-visible {
 
 /* Parquet table */
 
-.parquet-viewer {
+.parquet-root {
   position: absolute;
   inset: 0;
-  overflow: auto;
+  overflow: hidden;
+  outline: none;
   background: #ffffff;
+}
+
+.parquet-hscroll {
+  position: absolute;
+  inset: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-color: #d4d4d4 transparent;
   scrollbar-width: thin;
 }
 
+.parquet-inner {
+  position: relative;
+  min-width: 100%;
+}
+
 .parquet-header {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 3;
   display: grid;
   height: 44px;
   border-bottom: 1px solid var(--border);
   background: #fafafa;
+}
+
+.parquet-body {
+  position: relative;
+  overflow: hidden;
 }
 
 .parquet-column {
@@ -646,11 +663,6 @@ textarea:focus-visible {
   font-size: 9.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.parquet-spacer {
-  position: relative;
-  min-width: 100%;
 }
 
 .parquet-row {
@@ -715,6 +727,28 @@ textarea:focus-visible {
 .parquet-cell.is-selected {
   background: #eef4ff;
   box-shadow: inset 0 0 0 1px #b9d1f7;
+}
+
+.parquet-vscrollbar {
+  position: absolute;
+  top: 44px;
+  right: 2px;
+  bottom: 10px;
+  z-index: 5;
+  width: 10px;
+}
+
+.parquet-vscrollbar-thumb {
+  position: absolute;
+  left: 2px;
+  width: 6px;
+  border-radius: 3px;
+  background: #c8c8c8;
+  cursor: default;
+}
+
+.parquet-vscrollbar-thumb:hover {
+  background: #a8a8a8;
 }
 
 .parquet-column-picker {
