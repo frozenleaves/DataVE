@@ -32,6 +32,14 @@ file list on the left, and a virtualized editor or table in the center.
 - Folding disabled while the document has unsaved edits.
 - Line-level editing and streaming save.
 
+### Plain text and source code
+
+- TXT, Python, C/C++, Rust, JS/TS, Markdown and other extensions open in a
+  cursor-editable text editor.
+- UTF-8 input, 32 MiB limit, binary files rejected.
+- Tab inserts an indentation character; native textarea undo/redo works.
+- `Ctrl+S` saves the full buffer through a temporary file and atomic replace.
+
 ### Parquet
 
 - Footer/schema/row-group metadata loaded first.

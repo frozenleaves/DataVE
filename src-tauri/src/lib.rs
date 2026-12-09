@@ -13,7 +13,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::open_jsonl,
             commands::open_json,
+            commands::open_text,
             commands::open_parquet,
+            commands::get_text_content,
+            commands::save_text,
             commands::request_parquet_rows,
             commands::edit_parquet_cell,
             commands::undo_parquet,

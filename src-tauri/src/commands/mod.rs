@@ -1,6 +1,6 @@
 use crate::core::{
     DocumentKind, EditResult, FileInfo, JsonlDocument, ParquetDocument, ParquetRows, SaveResult,
-    SearchResult, Viewport,
+    SearchResult, TextDocument, Viewport,
 };
 use crate::state::AppState;
 use std::path::PathBuf;
@@ -28,6 +28,19 @@ fn get_document(state: &AppState, session_id: &str) -> Result<SharedDocument, St
         .get(session_id)
         .cloned()
         .ok_or_else(|| format!("unknown text session: {session_id}"))
+}
+
+fn get_plain_document(
+    state: &AppState,
+    session_id: &str,
+) -> Result<Arc<Mutex<TextDocument>>, String> {
+    state
+        .plain_sessions
+        .lock()
+        .map_err(|_| "session manager poisoned".to_string())?
+        .get(session_id)
+        .cloned()
+        .ok_or_else(|| format!("unknown text file session: {session_id}"))
 }
 
 fn get_parquet_document(
@@ -192,11 +205,40 @@ pub async fn open_json(path: String, state: State<'_, AppState>) -> Result<FileI
 }
 
 #[tauri::command]
+pub async fn open_text(path: String, state: State<'_, AppState>) -> Result<FileInfo, String> {
+    let path = PathBuf::from(path);
+    let document = tauri::async_runtime::spawn_blocking(move || TextDocument::open(path))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+
+    let session_id = next_session_id("plain");
+    let info = document.info(session_id.clone());
+    let mut sessions = state
+        .plain_sessions
+        .lock()
+        .map_err(|_| "session manager poisoned".to_string())?;
+    sessions.insert(session_id, Arc::new(Mutex::new(document)));
+    Ok(info)
+}
+
+#[tauri::command]
 pub async fn get_session_info(
     session_id: String,
     state: State<'_, AppState>,
 ) -> Result<FileInfo, String> {
     if let Ok(document) = get_document(&state, &session_id) {
+        return tauri::async_runtime::spawn_blocking(move || {
+            let document = document
+                .lock()
+                .map_err(|_| "document lock poisoned".to_string())?;
+            Ok::<FileInfo, String>(document.info(session_id))
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+
+    if let Ok(document) = get_plain_document(&state, &session_id) {
         return tauri::async_runtime::spawn_blocking(move || {
             let document = document
                 .lock()
@@ -330,6 +372,45 @@ pub async fn redo(session_id: String, state: State<'_, AppState>) -> Result<u64,
 }
 
 #[tauri::command]
+pub async fn get_text_content(
+    session_id: String,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let document = get_plain_document(&state, &session_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let document = document
+            .lock()
+            .map_err(|_| "document lock poisoned".to_string())?;
+        Ok::<String, String>(document.content())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_text(
+    session_id: String,
+    content: String,
+    target_path: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<SaveResult, String> {
+    let document = get_plain_document(&state, &session_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut document = document
+            .lock()
+            .map_err(|_| "document lock poisoned".to_string())?;
+        document.set_content(content);
+        let mut result = document
+            .save(target_path.map(PathBuf::from))
+            .map_err(|error| error.to_string())?;
+        result.session_id = session_id;
+        Ok::<SaveResult, String>(result)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub async fn save_session(
     session_id: String,
     target_path: Option<String>,
@@ -416,13 +497,18 @@ pub fn close_session(session_id: String, state: State<'_, AppState>) -> Result<(
         .lock()
         .map_err(|_| "session manager poisoned".to_string())?
         .remove(&session_id);
+    let removed_plain = state
+        .plain_sessions
+        .lock()
+        .map_err(|_| "session manager poisoned".to_string())?
+        .remove(&session_id);
     let removed_parquet = state
         .parquet_sessions
         .lock()
         .map_err(|_| "session manager poisoned".to_string())?
         .remove(&session_id);
 
-    if removed_text.is_some() || removed_parquet.is_some() {
+    if removed_text.is_some() || removed_plain.is_some() || removed_parquet.is_some() {
         Ok(())
     } else {
         Err(format!("unknown session: {session_id}"))

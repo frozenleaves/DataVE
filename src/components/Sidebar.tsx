@@ -88,7 +88,9 @@ export function Sidebar({
       </div>
 
       <div className="sidebar-footer">
-        {files.length > 0 ? `${files.length} 个文件` : "JSONL · JSON · Parquet"}
+        {files.length > 0
+          ? `${files.length} 个文件`
+          : "JSON · JSONL · Parquet · 文本"}
       </div>
     </aside>
   );

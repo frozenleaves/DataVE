@@ -14,8 +14,25 @@ export const openJsonl = (path: string) =>
 export const openJson = (path: string) =>
   invoke<FileInfo>("open_json", { path });
 
+export const openText = (path: string) =>
+  invoke<FileInfo>("open_text", { path });
+
 export const openParquet = (path: string) =>
   invoke<FileInfo>("open_parquet", { path });
+
+export const getTextContent = (sessionId: string) =>
+  invoke<string>("get_text_content", { sessionId });
+
+export const saveText = (
+  sessionId: string,
+  content: string,
+  targetPath?: string,
+) =>
+  invoke<SaveResult>("save_text", {
+    sessionId,
+    content,
+    targetPath: targetPath ?? null,
+  });
 
 export const getSessionInfo = (sessionId: string) =>
   invoke<FileInfo>("get_session_info", { sessionId });

@@ -22,7 +22,9 @@ The current release implements the first complete product slice:
 - Parquet column projection, column picker and draggable column widths
 - Bounded 64 MB LRU cache for decoded row-group batches
 - Parquet cell edit overlay with undo/redo and streaming rewrite save
-- Atomic replacement for JSON, JSONL and Parquet saves
+- Plain text / source editor: UTF-8, cursor editing, Tab indentation and
+  `Ctrl+S` atomic save
+- Atomic replacement for JSON, JSONL, Parquet and text saves
 
 Parquet predicate pushdown, untouched row-group byte passthrough and
 finer-grained caching are the next optimization milestones.
@@ -37,6 +39,8 @@ Release page: <https://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.1>
   builds are not included)
 - This release updates the VE application icon and adds Chinese / English
   README files
+- The plain text / source editor is on the main branch but is not yet included
+  in the published v0.1.1 artifacts
 
 Artifacts are written to `release/v0.1.1/`. Packaging and signing notes are in
 [docs/releasing.md](docs/releasing.md).
@@ -49,6 +53,8 @@ Artifacts are written to `release/v0.1.1/`. Packaging and signing notes are in
 - Custom virtual scrollbar for multi-million-line files, avoiding browser height limits
 - JSON fold arrows in the gutter collapse object/array ranges
 - Double-click a line to edit or delete it
+- TXT, Python, C/C++, Rust, JS/TS, Markdown and other source files open in a
+  normal cursor-editable text editor
 - Parquet files open as a virtualized table with schema type headers
 - The `列` (Columns) control selects which Parquet columns are decoded and displayed
 - Parquet column widths are draggable
@@ -72,6 +78,7 @@ Rust core
   ├─ viewport queries
   ├─ Parquet footer / schema / row-group index
   ├─ Parquet cell overlay + undo/redo
+  ├─ plain text / source sessions
   └─ streaming atomic save
 ```
 
@@ -132,6 +139,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --test parquet_bench -- --ignore
 - Parquet saves currently rewrite and re-encode the whole file; unmodified row-group byte passthrough is next.
 - The Parquet reader projects selected columns and caches decoded row-group batches in a fixed 64 MB LRU; filtering and page-level caching are next.
 - Parquet editing supports scalar cast-compatible column types; nested/list columns are not editable yet.
+- The plain text / source editor currently accepts UTF-8 files up to 32 MiB; larger files are rejected.
 
 See [docs/architecture.md](docs/architecture.md) for the target design and
 [docs/acceptance.md](docs/acceptance.md) for the delivered scope and known

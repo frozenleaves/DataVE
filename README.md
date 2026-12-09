@@ -21,7 +21,8 @@ DataVE 是一个跨平台、内存可控的大文件 JSON / JSONL / Parquet 查�
 - Parquet 列投影、列选择器、可拖拽列宽
 - 64 MB 有界 LRU 行组解码缓存
 - Parquet 单元格编辑覆盖层、撤销/重做、流式重写保存
-- JSON / JSONL / Parquet 保存均使用原子替换
+- 普通文本 / 源代码文件编辑器：UTF-8、光标编辑、Tab 缩进、`Ctrl+S` 原子保存
+- JSON / JSONL / Parquet / 文本保存均使用原子替换
 
 Parquet 的过滤条件下推、未修改行组字节级透传和更细粒度缓存是后续优化方向。
 
@@ -33,6 +34,7 @@ Parquet 的过滤条件下推、未修改行组字节级透传和更细粒度缓
 - Linux x64：AppImage、DEB
 - macOS arm64：`DataVE_0.1.1_aarch64.dmg`（Apple Silicon；Intel/universal 未包含）
 - 本版本更新了 VE 图标，并提供中文 / 英文 README
+- 文本 / 源代码编辑器已加入主分支，尚未重新打包进已发布的 v0.1.1 资产
 
 产物默认输出到 `release/v0.1.1/`。打包和签名说明见 [docs/releasing.md](docs/releasing.md)。
 
@@ -44,6 +46,7 @@ Parquet 的过滤条件下推、未修改行组字节级透传和更细粒度缓
 - 自定义虚拟滚动条，支持数百万行而不会触发浏览器原生高度上限
 - JSON 折叠箭头位于左侧 gutter，可折叠对象/数组区间
 - 双击行进行编辑或删除
+- TXT、Python、C/C++、Rust、JS/TS、Markdown 等文本/源代码文件以普通编辑器打开，可直接用光标编辑
 - Parquet 以虚拟化表格打开，表头显示 Schema 类型
 - `列` 控制需要解码和显示的 Parquet 列
 - Parquet 列宽可拖拽调整
@@ -67,6 +70,7 @@ Rust core
   ├─ 视口查询
   ├─ Parquet footer / schema / row-group 索引
   ├─ Parquet 单元格覆盖层 + 撤销/重做
+  ├─ 纯文本 / 源代码会话
   └─ 流式原子保存
 ```
 
@@ -125,5 +129,6 @@ cargo test --manifest-path src-tauri/Cargo.toml --test parquet_bench -- --ignore
 - Parquet 保存目前会重写并重新编码整个文件；未修改行组字节级透传仍在后续计划中
 - Parquet 当前按列投影，并使用固定 64 MB 的 LRU 缓存；过滤和页级缓存仍在后续计划中
 - Parquet 编辑支持标量且可转换的列类型；嵌套/list 列暂不可编辑
+- 普通文本 / 源代码编辑器目前限制 UTF-8 文件且最大 32 MiB；超过限制会拒绝打开
 
 架构设计见 [docs/architecture.md](docs/architecture.md)，交付范围和已知限制见 [docs/acceptance.md](docs/acceptance.md)。

@@ -1,7 +1,7 @@
 export interface FileInfo {
   session_id: string;
   path: string;
-  format: "jsonl" | "json" | "parquet";
+  format: "jsonl" | "json" | "parquet" | "text";
   file_size: number;
   version: number;
   indexed_lines: number;

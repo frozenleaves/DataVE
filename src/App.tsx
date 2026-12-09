@@ -12,6 +12,7 @@ import {
 } from "./components/ParquetViewer";
 import { RecordEditor } from "./components/RecordEditor";
 import { Sidebar } from "./components/Sidebar";
+import { TextEditor } from "./components/TextEditor";
 import {
   appendLines,
   closeSession,
@@ -19,9 +20,11 @@ import {
   editLine,
   editParquetCell,
   getSessionInfo,
+  getTextContent,
   openJson,
   openJsonl,
   openParquet,
+  openText,
   redo,
   redoParquet,
   requestParquetRows,
@@ -29,6 +32,7 @@ import {
   revealLine,
   saveParquet,
   saveSession,
+  saveText,
   searchJsonl,
   toggleFold,
   undo,
@@ -53,6 +57,11 @@ function isJsonDocument(path: string): boolean {
   return path.toLowerCase().endsWith(".json");
 }
 
+function isJsonlDocument(path: string): boolean {
+  const lower = path.toLowerCase();
+  return lower.endsWith(".jsonl") || lower.endsWith(".ndjson");
+}
+
 function isParquetDocument(path: string): boolean {
   return path.toLowerCase().endsWith(".parquet");
 }
@@ -61,6 +70,7 @@ export default function App() {
   const [files, setFiles] = useState<FileInfo[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [viewport, setViewport] = useState<Viewport | null>(null);
+  const [textContent, setTextContent] = useState<string | null>(null);
   const [parquetRows, setParquetRows] = useState<ParquetRows | null>(null);
   const [parquetColumns, setParquetColumns] = useState<number[]>([]);
   const [loading, setLoading] = useState(false);
@@ -93,6 +103,7 @@ export default function App() {
   const parquetColumnsRef = useRef<number[]>([]);
   const viewportRef = useRef<Viewport | null>(null);
   const viewportRequestRef = useRef(0);
+  const textRequestRef = useRef(0);
 
   const activeInfo =
     files.find((file) => file.session_id === activeId) ?? null;
@@ -159,6 +170,28 @@ export default function App() {
     },
     [],
   );
+
+  const loadTextContent = useCallback(async (session: string) => {
+    const requestId = ++textRequestRef.current;
+    setLoading(true);
+    try {
+      const content = await getTextContent(session);
+      if (
+        requestId === textRequestRef.current &&
+        activeIdRef.current === session
+      ) {
+        setTextContent(content);
+      }
+    } catch (reason) {
+      if (requestId === textRequestRef.current) {
+        setError(String(reason));
+      }
+    } finally {
+      if (requestId === textRequestRef.current) {
+        setLoading(false);
+      }
+    }
+  }, []);
 
   const handleRangeChange = useCallback(
     (startVisual: number, count: number) => {
@@ -241,7 +274,9 @@ export default function App() {
     activeIdRef.current = sessionId;
     setActiveId(sessionId);
     viewportRef.current = null;
+    textRequestRef.current += 1;
     setViewport(null);
+    setTextContent(null);
     setParquetRows(null);
     setSelectedLine(null);
     setEditingLine(null);
@@ -252,8 +287,14 @@ export default function App() {
     setFindResults(null);
     setLastFindQuery("");
     setFindIndex(0);
-    setScrollToVisual(lastLineRef.current[sessionId] ?? 1);
-    void loadViewport(lastLineRef.current[sessionId] ?? 1, 120, sessionId);
+
+    if (file?.format === "text") {
+      setScrollToVisual(null);
+      void loadTextContent(sessionId);
+    } else {
+      setScrollToVisual(lastLineRef.current[sessionId] ?? 1);
+      void loadViewport(lastLineRef.current[sessionId] ?? 1, 120, sessionId);
+    }
   }
 
   async function handleOpen() {
@@ -262,12 +303,74 @@ export default function App() {
         multiple: true,
         filters: [
           {
-            name: "数据文件",
-            extensions: ["json", "jsonl", "ndjson", "parquet"],
+            name: "支持的文件",
+            extensions: [
+              "json",
+              "jsonl",
+              "ndjson",
+              "parquet",
+              "txt",
+              "py",
+              "c",
+              "h",
+              "cpp",
+              "hpp",
+              "cc",
+              "rs",
+              "js",
+              "jsx",
+              "ts",
+              "tsx",
+              "md",
+              "toml",
+              "yaml",
+              "yml",
+              "ini",
+              "cfg",
+              "sh",
+              "ps1",
+              "html",
+              "css",
+              "sql",
+              "java",
+              "go",
+              "cs",
+            ],
           },
           { name: "JSON 文件", extensions: ["json"] },
           { name: "JSONL 文件", extensions: ["jsonl", "ndjson"] },
           { name: "Parquet 文件", extensions: ["parquet"] },
+          {
+            name: "文本 / 源代码",
+            extensions: [
+              "txt",
+              "py",
+              "c",
+              "h",
+              "cpp",
+              "hpp",
+              "cc",
+              "rs",
+              "js",
+              "jsx",
+              "ts",
+              "tsx",
+              "md",
+              "toml",
+              "yaml",
+              "yml",
+              "ini",
+              "cfg",
+              "sh",
+              "ps1",
+              "html",
+              "css",
+              "sql",
+              "java",
+              "go",
+              "cs",
+            ],
+          },
           { name: "所有文件", extensions: ["*"] },
         ],
       });
@@ -293,7 +396,9 @@ export default function App() {
           ? await openParquet(path)
           : isJsonDocument(path)
             ? await openJson(path)
-            : await openJsonl(path);
+            : isJsonlDocument(path)
+              ? await openJsonl(path)
+              : await openText(path);
         filesRef.current = [...filesRef.current, info];
         setFiles((current) => [...current, info]);
         last = info;
@@ -362,7 +467,7 @@ export default function App() {
   }
 
   function openEditLine(line: ViewportLine) {
-    if (activeInfo?.format === "parquet") return;
+    if (activeInfo?.format === "parquet" || activeInfo?.format === "text") return;
     setSelectedLine(line);
     setEditingLine(line);
     setEditorMode("edit");
@@ -373,6 +478,10 @@ export default function App() {
   function openAppend() {
     if (!activeInfo || !activeInfo.index_complete) return;
     if (activeInfo.format === "parquet") return;
+    if (activeInfo.format === "text") {
+      setError("文本/源代码文件请直接在编辑区输入。");
+      return;
+    }
     if (activeInfo.format === "json") {
       setError("单文档 JSON 不支持追加记录，请直接编辑现有行。");
       return;
@@ -381,6 +490,16 @@ export default function App() {
     setEditorMode("append");
     setEditText("");
     setEditorError(null);
+  }
+
+  function handleTextChange(value: string) {
+    setTextContent(value);
+    const file = filesRef.current.find(
+      (item) => item.session_id === activeIdRef.current,
+    );
+    if (file && !file.dirty) {
+      updateFile({ ...file, dirty: true });
+    }
   }
 
   function openCellInspector(cell: ParquetCellEdit) {
@@ -447,7 +566,7 @@ export default function App() {
 
   async function saveEditor() {
     const info = activeInfo;
-    if (!info || !editorMode || info.format === "parquet") return;
+    if (!info || !editorMode || info.format === "parquet" || info.format === "text") return;
     if (!editText.trim()) {
       setEditorError("记录不能为空。");
       return;
@@ -516,7 +635,7 @@ export default function App() {
 
   async function deleteEditingLine() {
     const info = activeInfo;
-    if (!info || !editingLine || info.format === "parquet") return;
+    if (!info || !editingLine || info.format === "parquet" || info.format === "text") return;
     if (!window.confirm(`确定删除第 ${editingLine.line_number} 行吗？`)) {
       return;
     }
@@ -572,10 +691,24 @@ export default function App() {
     );
     if (!info || !info.index_complete) return;
     const isParquet = info.format === "parquet";
+    const isText = info.format === "text";
 
     setBusy(true);
     setError(null);
     try {
+      if (isText) {
+        if (textContent === null) return;
+        const result = await saveText(
+          info.session_id,
+          textContent,
+          targetPath,
+        );
+        const latest = await getSessionInfo(info.session_id);
+        updateFile(latest);
+        setStatus(`已保存 ${filePathName(result.path)}`);
+        return;
+      }
+
       const result = isParquet
         ? await saveParquet(info.session_id, targetPath)
         : await saveSession(info.session_id, targetPath);
@@ -601,12 +734,74 @@ export default function App() {
         defaultPath: info.path,
         filters: [
           {
-            name: "数据文件",
-            extensions: ["json", "jsonl", "ndjson", "parquet"],
+            name: "支持的文件",
+            extensions: [
+              "json",
+              "jsonl",
+              "ndjson",
+              "parquet",
+              "txt",
+              "py",
+              "c",
+              "h",
+              "cpp",
+              "hpp",
+              "cc",
+              "rs",
+              "js",
+              "jsx",
+              "ts",
+              "tsx",
+              "md",
+              "toml",
+              "yaml",
+              "yml",
+              "ini",
+              "cfg",
+              "sh",
+              "ps1",
+              "html",
+              "css",
+              "sql",
+              "java",
+              "go",
+              "cs",
+            ],
           },
           { name: "JSON 文件", extensions: ["json"] },
           { name: "JSONL 文件", extensions: ["jsonl", "ndjson"] },
           { name: "Parquet 文件", extensions: ["parquet"] },
+          {
+            name: "文本 / 源代码",
+            extensions: [
+              "txt",
+              "py",
+              "c",
+              "h",
+              "cpp",
+              "hpp",
+              "cc",
+              "rs",
+              "js",
+              "jsx",
+              "ts",
+              "tsx",
+              "md",
+              "toml",
+              "yaml",
+              "yml",
+              "ini",
+              "cfg",
+              "sh",
+              "ps1",
+              "html",
+              "css",
+              "sql",
+              "java",
+              "go",
+              "cs",
+            ],
+          },
           { name: "所有文件", extensions: ["*"] },
         ],
       });
@@ -628,7 +823,7 @@ export default function App() {
 
   async function handleUndo() {
     const info = activeInfo;
-    if (!info || !info.index_complete) return;
+    if (!info || !info.index_complete || info.format === "text") return;
     setBusy(true);
     setError(null);
     try {
@@ -650,7 +845,7 @@ export default function App() {
 
   async function handleRedo() {
     const info = activeInfo;
-    if (!info || !info.index_complete) return;
+    if (!info || !info.index_complete || info.format === "text") return;
     setBusy(true);
     setError(null);
     try {
@@ -672,7 +867,7 @@ export default function App() {
 
   async function handleToggleFold(line: ViewportLine) {
     const info = activeInfo;
-    if (!info || info.format === "parquet") return;
+    if (!info || info.format === "parquet" || info.format === "text") return;
     setBusy(true);
     setError(null);
     try {
@@ -724,7 +919,13 @@ export default function App() {
 
   async function runSearch(query: string) {
     const info = activeInfo;
-    if (!info || !info.index_complete || info.format === "parquet") return;
+    if (
+      !info ||
+      !info.index_complete ||
+      info.format === "parquet" ||
+      info.format === "text"
+    )
+      return;
     if (!query) {
       setFindResults(null);
       setFindIndex(0);
@@ -755,7 +956,7 @@ export default function App() {
   }
 
   function findNext() {
-    if (activeInfo?.format === "parquet") return;
+    if (activeInfo?.format === "parquet" || activeInfo?.format === "text") return;
     setFindOpen(true);
     if (!findQuery) return;
     if (!findResults || lastFindQuery !== findQuery) {
@@ -769,7 +970,7 @@ export default function App() {
   }
 
   function findPrev() {
-    if (activeInfo?.format === "parquet") return;
+    if (activeInfo?.format === "parquet" || activeInfo?.format === "text") return;
     setFindOpen(true);
     if (!findQuery) return;
     if (!findResults || lastFindQuery !== findQuery) {
@@ -816,8 +1017,12 @@ export default function App() {
           void handleSave();
         }
       } else if (modifier && event.key.toLowerCase() === "f") {
+        if (activeInfo?.format === "text") return;
         event.preventDefault();
-        if (activeInfo?.index_complete && activeInfo.format !== "parquet") {
+        if (
+          activeInfo?.index_complete &&
+          activeInfo.format !== "parquet"
+        ) {
           setFindOpen(true);
         }
       } else if (
@@ -839,6 +1044,7 @@ export default function App() {
         event.preventDefault();
         void handleRedo();
       } else if (event.key === "F3") {
+        if (activeInfo?.format === "text") return;
         event.preventDefault();
         if (event.shiftKey) {
           findPrev();
@@ -866,16 +1072,19 @@ export default function App() {
   });
 
   const isParquet = activeInfo?.format === "parquet";
+  const isText = activeInfo?.format === "text";
   const canSave =
     Boolean(activeInfo?.dirty) &&
     Boolean(activeInfo?.index_complete) &&
     !busy;
   const canUndo =
     Boolean(activeInfo?.index_complete) &&
+    !isText &&
     (activeInfo?.undo_depth ?? 0) > 0 &&
     !busy;
   const canRedo =
     Boolean(activeInfo?.index_complete) &&
+    !isText &&
     (activeInfo?.redo_depth ?? 0) > 0 &&
     !busy;
   const highlightLine =
@@ -937,7 +1146,11 @@ export default function App() {
             if (selectedLine) openEditLine(selectedLine);
           },
           disabled:
-            !selectedLine || !activeInfo?.index_complete || isParquet || busy,
+            !selectedLine ||
+            !activeInfo?.index_complete ||
+            isParquet ||
+            isText ||
+            busy,
         },
         {
           label: "追加记录…",
@@ -946,6 +1159,7 @@ export default function App() {
             !activeInfo?.index_complete ||
             activeInfo?.format === "json" ||
             isParquet ||
+            isText ||
             busy,
         },
       ],
@@ -957,23 +1171,27 @@ export default function App() {
           label: "查找…",
           shortcut: "Ctrl+F",
           onSelect: () => {
-            if (activeInfo?.index_complete && activeInfo.format !== "parquet") {
-          setFindOpen(true);
-        }
+            if (
+              activeInfo?.index_complete &&
+              activeInfo.format !== "parquet" &&
+              activeInfo.format !== "text"
+            ) {
+              setFindOpen(true);
+            }
           },
-          disabled: !activeInfo?.index_complete || isParquet,
+          disabled: !activeInfo?.index_complete || isParquet || isText,
         },
         {
           label: "查找下一个",
           shortcut: "F3",
           onSelect: findNext,
-          disabled: !activeInfo?.index_complete || isParquet,
+          disabled: !activeInfo?.index_complete || isParquet || isText,
         },
         {
           label: "查找上一个",
           shortcut: "Shift+F3",
           onSelect: findPrev,
-          disabled: !activeInfo?.index_complete || isParquet,
+          disabled: !activeInfo?.index_complete || isParquet || isText,
         },
       ],
     },
@@ -1029,7 +1247,16 @@ export default function App() {
           )}
 
           {activeInfo ? (
-            activeInfo.format === "parquet" ? (
+            activeInfo.format === "text" ? (
+              <div className="viewer-container">
+                <TextEditor
+                  key={activeInfo.session_id}
+                  content={textContent}
+                  loading={loading}
+                  onChange={handleTextChange}
+                />
+              </div>
+            ) : activeInfo.format === "parquet" ? (
               <>
                 <div className="viewer-container">
                   <ParquetViewer
@@ -1118,7 +1345,7 @@ export default function App() {
             <div className="welcome">
               <p className="welcome-title">打开一个文件开始</p>
               <p className="welcome-sub">
-                JSON、JSONL 与 Parquet 只读视图已支持
+                JSON、JSONL、Parquet、文本与源代码
               </p>
               <button
                 type="button"
@@ -1145,11 +1372,15 @@ export default function App() {
                 ).toLocaleString()} 行 · ${activeInfo.columns?.length ?? 0} 列 · 缓存 ${formatBytes(
                   activeInfo.cache_bytes,
                 )}`
-              : `${formatBytes(activeInfo.file_size)} · ${lineCountLabel(
-                  activeInfo.total_lines,
-                  activeInfo.indexed_lines,
-                  activeInfo.index_complete,
-                )}`
+              : activeInfo.format === "text"
+                ? `${formatBytes(activeInfo.file_size)} · ${(
+                    textContent?.length ?? 0
+                  ).toLocaleString()} 字符`
+                : `${formatBytes(activeInfo.file_size)} · ${lineCountLabel(
+                    activeInfo.total_lines,
+                    activeInfo.indexed_lines,
+                    activeInfo.index_complete,
+                  )}`
             : ""}
         </span>
         <span className="status-spacer" />
