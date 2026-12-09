@@ -88,6 +88,7 @@ pub async fn request_parquet_rows(
     session_id: String,
     start_row: u64,
     count: u64,
+    columns: Option<Vec<usize>>,
     state: State<'_, AppState>,
 ) -> Result<ParquetRows, String> {
     let document = get_parquet_document(&state, &session_id)?;
@@ -96,7 +97,7 @@ pub async fn request_parquet_rows(
             .lock()
             .map_err(|_| "document lock poisoned".to_string())?;
         document
-            .rows(session_id, start_row, count)
+            .rows(session_id, start_row, count, columns)
             .map_err(|error| error.to_string())
     })
     .await

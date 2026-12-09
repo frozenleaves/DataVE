@@ -36,8 +36,9 @@
 - Read footer, schema and row-group metadata first.
 - The current MVP maps a visual row to a row group, decodes only the visible
   row groups, and formats Arrow columns into table cells.
-- The next optimization adds column projection, predicate pushdown and a
-  page/row-group LRU cache.
+- Selected columns are projected with `ProjectionMask`, so hidden columns are
+  not decoded.
+- The next optimizations are predicate pushdown and a page/row-group LRU cache.
 - The table is virtualized; rows outside the viewport are never sent to the
   WebView.
 - Edit overlay keyed by global row and column; values are validated with Arrow

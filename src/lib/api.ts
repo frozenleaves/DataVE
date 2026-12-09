@@ -35,11 +35,13 @@ export const requestParquetRows = (
   sessionId: string,
   startRow: number,
   count: number,
+  columns?: number[],
 ) =>
   invoke<ParquetRows>("request_parquet_rows", {
     sessionId,
     startRow,
     count,
+    columns: columns ?? null,
   });
 
 export const editParquetCell = (

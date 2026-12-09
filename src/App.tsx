@@ -61,6 +61,7 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [viewport, setViewport] = useState<Viewport | null>(null);
   const [parquetRows, setParquetRows] = useState<ParquetRows | null>(null);
+  const [parquetColumns, setParquetColumns] = useState<number[]>([]);
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -85,6 +86,7 @@ export default function App() {
   const filesRef = useRef<FileInfo[]>([]);
   const activeIdRef = useRef<string | null>(null);
   const lastLineRef = useRef<Record<string, number>>({});
+  const parquetColumnsRef = useRef<number[]>([]);
   const viewportRequestRef = useRef(0);
 
   const activeInfo =
@@ -115,6 +117,7 @@ export default function App() {
             session,
             startVisual,
             count,
+            parquetColumnsRef.current,
           );
           if (
             requestId === viewportRequestRef.current &&
@@ -198,6 +201,16 @@ export default function App() {
   }, [activeInfo?.index_complete, activeInfo?.session_id, updateFile]);
 
   function activateSession(sessionId: string) {
+    const file = filesRef.current.find(
+      (item) => item.session_id === sessionId,
+    );
+    const columns =
+      file?.format === "parquet"
+        ? (file.columns?.map((_, index) => index) ?? [])
+        : [];
+    parquetColumnsRef.current = columns;
+    setParquetColumns(columns);
+
     activeIdRef.current = sessionId;
     setActiveId(sessionId);
     setViewport(null);
@@ -303,6 +316,8 @@ export default function App() {
         setActiveId(null);
         setViewport(null);
         setParquetRows(null);
+        parquetColumnsRef.current = [];
+        setParquetColumns([]);
         setSelectedLine(null);
         setEditingLine(null);
         setEditingCell(null);
@@ -618,6 +633,17 @@ export default function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleParquetColumns(next: number[]) {
+    if (next.length === 0) return;
+    parquetColumnsRef.current = next;
+    setParquetColumns(next);
+    void loadViewport(
+      parquetRows?.start_row ?? 1,
+      120,
+      activeIdRef.current ?? undefined,
+    );
   }
 
   async function jumpToHit(hit: SearchHit) {
@@ -947,6 +973,8 @@ export default function App() {
                     info={activeInfo}
                     data={parquetRows}
                     loading={loading}
+                    visibleColumns={parquetColumns}
+                    onColumnsChange={handleParquetColumns}
                     onRangeChange={handleRangeChange}
                     onEditCell={openCellEditor}
                   />

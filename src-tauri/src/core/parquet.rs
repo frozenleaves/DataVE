@@ -6,6 +6,7 @@ use arrow::datatypes::{DataType, Schema};
 use arrow::record_batch::RecordBatch;
 use arrow::util::display::{ArrayFormatter, FormatOptions};
 use parquet::arrow::ArrowWriter;
+use parquet::arrow::ProjectionMask;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::file::metadata::ParquetMetaData;
 use parquet::file::properties::WriterProperties;
@@ -137,6 +138,7 @@ impl ParquetDocument {
         session_id: String,
         start_row: u64,
         count: u64,
+        columns: Option<Vec<usize>>,
     ) -> Result<ParquetRows, ParquetCoreError> {
         if start_row == 0 {
             return Err(ParquetCoreError::RowOutOfRange(start_row));
@@ -163,9 +165,13 @@ impl ParquetDocument {
 
         while rows.len() < count && row_group_index + 1 < self.row_group_starts.len() {
             let file = File::open(&self.path)?;
-            let builder = ParquetRecordBatchReaderBuilder::try_new(file)?
+            let mut builder = ParquetRecordBatchReaderBuilder::try_new(file)?
                 .with_row_groups(vec![row_group_index])
                 .with_batch_size(256);
+            if let Some(columns) = columns.as_ref() {
+                let mask = ProjectionMask::roots(builder.parquet_schema(), columns.iter().copied());
+                builder = builder.with_projection(mask);
+            }
             let reader = builder.build()?;
             let group_start = self.row_group_starts[row_group_index];
 
@@ -191,10 +197,14 @@ impl ParquetDocument {
                     for (column_index, (column, formatter)) in
                         batch.columns().iter().zip(&formatters).enumerate()
                     {
+                        let global_column = columns
+                            .as_ref()
+                            .and_then(|selected| selected.get(column_index).copied())
+                            .unwrap_or(column_index);
                         if let Some(value) = self
                             .overlay
                             .get(&global_row)
-                            .and_then(|row| row.get(&column_index))
+                            .and_then(|row| row.get(&global_column))
                         {
                             cells.push(value.clone());
                         } else if column.is_null(row_index) {
@@ -530,12 +540,12 @@ mod tests {
         document.set_cell(2, 0, Some("42".to_string())).unwrap();
         assert!(document.info("parquet".into()).dirty);
 
-        let rows = document.rows("parquet".into(), 1, 2).unwrap();
+        let rows = document.rows("parquet".into(), 1, 2, None).unwrap();
         assert_eq!(rows.rows[0][1].as_deref(), Some("changed"));
         assert_eq!(rows.rows[1][0].as_deref(), Some("42"));
 
         document.undo().unwrap();
-        let rows = document.rows("parquet".into(), 1, 2).unwrap();
+        let rows = document.rows("parquet".into(), 1, 2, None).unwrap();
         assert_eq!(rows.rows[1][0].as_deref(), Some("2"));
         document.redo().unwrap();
 
@@ -552,7 +562,7 @@ mod tests {
                 .len(),
             2
         );
-        let rows = reopened.rows("parquet".into(), 1, 2).unwrap();
+        let rows = reopened.rows("parquet".into(), 1, 2, None).unwrap();
         assert_eq!(rows.rows[0][1].as_deref(), Some("changed"));
         assert_eq!(rows.rows[1][0].as_deref(), Some("42"));
     }
@@ -570,15 +580,22 @@ mod tests {
         assert_eq!(info.columns.as_ref().unwrap().len(), 4);
         assert_eq!(info.row_groups.as_ref().unwrap().len(), 2);
 
-        let rows = document.rows("parquet".into(), 1, 3).unwrap();
+        let rows = document.rows("parquet".into(), 1, 3, None).unwrap();
         assert_eq!(rows.rows.len(), 3);
         assert_eq!(rows.rows[0][0].as_deref(), Some("1"));
         assert_eq!(rows.rows[0][1].as_deref(), Some("a"));
         assert_eq!(rows.rows[1][1], None);
 
-        let rows = document.rows("parquet".into(), 2, 3).unwrap();
+        let rows = document.rows("parquet".into(), 2, 3, None).unwrap();
         assert_eq!(rows.rows.len(), 3);
         assert_eq!(rows.rows[0][0].as_deref(), Some("2"));
         assert_eq!(rows.rows[2][0].as_deref(), Some("4"));
+
+        let projected = document
+            .rows("parquet".into(), 1, 2, Some(vec![0, 2]))
+            .unwrap();
+        assert_eq!(projected.rows[0].len(), 2);
+        assert_eq!(projected.rows[0][0].as_deref(), Some("1"));
+        assert_eq!(projected.rows[0][1].as_deref(), Some("true"));
     }
 }
