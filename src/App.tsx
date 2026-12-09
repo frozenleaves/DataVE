@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { CellEditor } from "./components/CellEditor";
+import { CellInspector } from "./components/CellInspector";
 import { FindBar } from "./components/FindBar";
 import { JsonlViewer } from "./components/JsonlViewer";
 import { MenuBar, type MenuDefinition } from "./components/MenuBar";
@@ -70,6 +71,9 @@ export default function App() {
   const [selectedLine, setSelectedLine] = useState<ViewportLine | null>(null);
   const [editingLine, setEditingLine] = useState<ViewportLine | null>(null);
   const [editingCell, setEditingCell] = useState<ParquetCellEdit | null>(null);
+  const [inspectingCell, setInspectingCell] = useState<ParquetCellEdit | null>(
+    null,
+  );
   const [cellText, setCellText] = useState("");
   const [cellError, setCellError] = useState<string | null>(null);
   const [editorMode, setEditorMode] = useState<"edit" | "append" | null>(null);
@@ -87,6 +91,7 @@ export default function App() {
   const activeIdRef = useRef<string | null>(null);
   const lastLineRef = useRef<Record<string, number>>({});
   const parquetColumnsRef = useRef<number[]>([]);
+  const viewportRef = useRef<Viewport | null>(null);
   const viewportRequestRef = useRef(0);
 
   const activeInfo =
@@ -138,6 +143,7 @@ export default function App() {
             requestId === viewportRequestRef.current &&
             activeIdRef.current === session
           ) {
+            viewportRef.current = nextViewport;
             setViewport(nextViewport);
           }
         }
@@ -192,7 +198,20 @@ export default function App() {
     const timer = window.setInterval(() => {
       void getSessionInfo(info.session_id)
         .then((latest) => {
-          if (!cancelled) updateFile(latest);
+          if (cancelled) return;
+          updateFile(latest);
+          const currentViewport = viewportRef.current;
+          if (
+            !currentViewport ||
+            currentViewport.lines.length === 0 ||
+            latest.index_complete
+          ) {
+            void loadViewport(
+              lastLineRef.current[latest.session_id] ?? 1,
+              120,
+              latest.session_id,
+            );
+          }
         })
         .catch(() => undefined);
     }, 500);
@@ -201,7 +220,12 @@ export default function App() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeInfo?.index_complete, activeInfo?.session_id, updateFile]);
+  }, [
+    activeInfo?.index_complete,
+    activeInfo?.session_id,
+    loadViewport,
+    updateFile,
+  ]);
 
   function activateSession(sessionId: string) {
     const file = filesRef.current.find(
@@ -216,11 +240,13 @@ export default function App() {
 
     activeIdRef.current = sessionId;
     setActiveId(sessionId);
+    viewportRef.current = null;
     setViewport(null);
     setParquetRows(null);
     setSelectedLine(null);
     setEditingLine(null);
     setEditingCell(null);
+    setInspectingCell(null);
     setEditorMode(null);
     setFindOpen(false);
     setFindResults(null);
@@ -317,6 +343,7 @@ export default function App() {
       } else {
         activeIdRef.current = null;
         setActiveId(null);
+        viewportRef.current = null;
         setViewport(null);
         setParquetRows(null);
         parquetColumnsRef.current = [];
@@ -324,6 +351,7 @@ export default function App() {
         setSelectedLine(null);
         setEditingLine(null);
         setEditingCell(null);
+        setInspectingCell(null);
         setEditorMode(null);
         setFindOpen(false);
         setFindResults(null);
@@ -355,10 +383,40 @@ export default function App() {
     setEditorError(null);
   }
 
+  function openCellInspector(cell: ParquetCellEdit) {
+    setInspectingCell(cell);
+  }
+
   function openCellEditor(cell: ParquetCellEdit) {
+    setInspectingCell(null);
     setEditingCell(cell);
     setCellText(cell.value ?? "");
     setCellError(null);
+  }
+
+  async function copyCellContent(value: string | null) {
+    const text = value ?? "";
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("clipboard api unavailable");
+      }
+      await navigator.clipboard.writeText(text);
+      setStatus("已复制单元格内容");
+    } catch {
+      try {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+        setStatus("已复制单元格内容");
+      } catch {
+        setError("复制失败，请打开编辑器手动复制。");
+      }
+    }
   }
 
   async function saveCell() {
@@ -407,8 +465,8 @@ export default function App() {
         const latest = await getSessionInfo(info.session_id);
         updateFile(latest);
         const lineNumber = latest.total_lines ?? latest.indexed_lines;
-        setScrollToVisual(lineNumber);
         await loadViewport(Math.max(1, lineNumber - 20), 120, info.session_id);
+        setScrollToVisual(lineNumber);
         setStatus("已追加记录");
       } else if (editingLine) {
         const result = await editLine(
@@ -792,6 +850,8 @@ export default function App() {
           setEditingCell(null);
           setCellText("");
           setCellError(null);
+        } else if (inspectingCell) {
+          setInspectingCell(null);
         } else if (editorMode) {
           setEditorMode(null);
           setEditingLine(null);
@@ -979,9 +1039,19 @@ export default function App() {
                     visibleColumns={parquetColumns}
                     onColumnsChange={handleParquetColumns}
                     onRangeChange={handleRangeChange}
+                    onSelectCell={openCellInspector}
                     onEditCell={openCellEditor}
                   />
                 </div>
+
+                {inspectingCell && !editingCell && (
+                  <CellInspector
+                    cell={inspectingCell}
+                    onCopy={() => void copyCellContent(inspectingCell.value)}
+                    onEdit={() => openCellEditor(inspectingCell)}
+                    onClose={() => setInspectingCell(null)}
+                  />
+                )}
 
                 {editingCell && (
                   <CellEditor

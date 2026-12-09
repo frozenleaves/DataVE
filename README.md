@@ -29,10 +29,13 @@ optimization milestones.
 - Top menus: 文件 / 编辑 / 查找
 - Left sidebar: open files with size, line count and dirty marker
 - Main pane: virtualized JSON / JSONL lines with line numbers and syntax colors
+- Custom virtual scrollbar for multi-million-line files, avoiding browser height limits
 - JSON fold arrows in the gutter collapse object/array ranges
 - Double-click a line to edit or delete it
 - Parquet files open as a virtualized table with schema type headers
 - The `列` control selects which Parquet columns are decoded and displayed
+- Parquet column widths are draggable
+- Click a Parquet cell to inspect its full content; copy or edit from the inspector
 - The `行组` control jumps to any Parquet row group and shows its size
 - Double-click a Parquet cell to edit it; blank input means `null`
 - The Parquet status line reports the current row-group cache size

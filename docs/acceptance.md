@@ -13,6 +13,8 @@ file list on the left, and a virtualized editor or table in the center.
 - mmap-backed view; the file is never copied into the WebView.
 - Background line index.
 - Virtualized line rendering with line numbers and JSON syntax colors.
+- Custom virtual scrollbar, so multi-million-line files are not limited by the
+  browser's maximum native scroll height.
 - Per-line validity marker.
 - Inline record editor (double-click a line).
 - Line edit/delete, record append.
@@ -41,8 +43,9 @@ file list on the left, and a virtualized editor or table in the center.
 - Undo/redo for cell edits.
 - Streaming full-file rewrite save with overlay application, fsync and atomic
   replace.
-- Column picker and row-group navigation.
+- Column picker, draggable column widths and row-group navigation.
 - Row-group cache usage reported in the status bar.
+- Click a cell to inspect its full content; copy or edit from the inspector.
 
 ### UI
 
@@ -50,7 +53,7 @@ file list on the left, and a virtualized editor or table in the center.
 - Native window title reflects the active file and dirty state.
 - Multi-file sessions, per-file dirty marker and close action.
 - Inline find bar with result navigation.
-- Minimal status bar: path, size, rows/columns, dirty state.
+- Minimal status bar: path, size, rows/columns, cache and dirty state.
 - Parquet cell editor and JSONL/JSON record editor share the same quiet visual
   language.
 

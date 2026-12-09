@@ -28,6 +28,7 @@ interface ParquetViewerProps {
   visibleColumns: number[];
   onColumnsChange: (next: number[]) => void;
   onRangeChange: (startRow: number, count: number) => void;
+  onSelectCell: (cell: ParquetCellEdit) => void;
   onEditCell: (cell: ParquetCellEdit) => void;
 }
 
@@ -38,16 +39,23 @@ export function ParquetViewer({
   visibleColumns,
   onColumnsChange,
   onRangeChange,
+  onSelectCell,
   onEditCell,
 }: ParquetViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const groupsRef = useRef<HTMLDivElement>(null);
   const animationFrameRef = useRef<number | null>(null);
+  const resizeRef = useRef<{
+    column: number;
+    startX: number;
+    startWidth: number;
+  } | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(600);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
+  const [columnWidths, setColumnWidths] = useState<Record<number, number>>({});
   const [selected, setSelected] = useState<{
     row: number;
     column: number;
@@ -71,8 +79,23 @@ export function ParquetViewer({
   });
 
   const totalRows = Math.max(1, info.total_lines ?? 0);
-  const gridTemplateColumns = `60px repeat(${Math.max(columns.length, 1)}, ${COLUMN_WIDTH}px)`;
-  const contentWidth = 60 + Math.max(columns.length, 1) * COLUMN_WIDTH;
+  const widthFor = (globalColumn: number) =>
+    columnWidths[globalColumn] ?? COLUMN_WIDTH;
+  const gridTemplateColumns = `60px ${
+    selectedColumns.length > 0
+      ? selectedColumns
+          .map((globalColumn) => `${widthFor(globalColumn)}px`)
+          .join(" ")
+      : `${COLUMN_WIDTH}px`
+  }`;
+  const contentWidth =
+    60 +
+    (selectedColumns.length > 0
+      ? selectedColumns.reduce(
+          (total, globalColumn) => total + widthFor(globalColumn),
+          0,
+        )
+      : COLUMN_WIDTH);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -90,6 +113,37 @@ export function ParquetViewer({
       if (animationFrameRef.current !== null) {
         cancelAnimationFrame(animationFrameRef.current);
       }
+    };
+  }, []);
+
+  useEffect(() => {
+    setColumnWidths({});
+    setSelected(null);
+  }, [info.session_id]);
+
+  useEffect(() => {
+    function handleMouseMove(event: MouseEvent) {
+      const resize = resizeRef.current;
+      if (!resize) return;
+      const width = Math.min(
+        600,
+        Math.max(80, resize.startWidth + event.clientX - resize.startX),
+      );
+      setColumnWidths((current) => ({
+        ...current,
+        [resize.column]: width,
+      }));
+    }
+
+    function handleMouseUp() {
+      resizeRef.current = null;
+    }
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
     };
   }, []);
 
@@ -160,11 +214,23 @@ export function ParquetViewer({
               className="parquet-column"
               key={selectedColumns[columnIndex]}
             >
-              <span>{column.name}</span>
+              <span className="parquet-column-name">{column.name}</span>
               <small>
                 {column.data_type}
                 {column.nullable ? " · nullable" : ""}
               </small>
+              <span
+                className="parquet-column-resizer"
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  resizeRef.current = {
+                    column: selectedColumns[columnIndex],
+                    startX: event.clientX,
+                    startWidth: widthFor(selectedColumns[columnIndex]),
+                  };
+                }}
+              />
             </div>
           ))}
         </div>
@@ -193,24 +259,24 @@ export function ParquetViewer({
                     selected?.row === rowNumber &&
                     selected.column === columnIndex;
                   const globalColumnIndex = selectedColumns[columnIndex];
+                  const cellEdit = {
+                    rowNumber,
+                    columnIndex: globalColumnIndex,
+                    columnName: column.name,
+                    dataType: column.data_type,
+                    value: cell,
+                  };
                   return (
                     <div
                       className={`parquet-cell ${cell === null ? "is-null" : ""} ${
                         isSelected ? "is-selected" : ""
                       }`}
                       key={`${rowNumber}-${globalColumnIndex}`}
-                      onClick={() =>
-                        setSelected({ row: rowNumber, column: columnIndex })
-                      }
-                      onDoubleClick={() =>
-                        onEditCell({
-                          rowNumber,
-                          columnIndex: globalColumnIndex,
-                          columnName: column.name,
-                          dataType: column.data_type,
-                          value: cell,
-                        })
-                      }
+                      onClick={() => {
+                        setSelected({ row: rowNumber, column: columnIndex });
+                        onSelectCell(cellEdit);
+                      }}
+                      onDoubleClick={() => onEditCell(cellEdit)}
                       title={cell ?? "null"}
                     >
                       {cell ?? "—"}

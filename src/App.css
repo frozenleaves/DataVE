@@ -393,10 +393,18 @@ textarea:focus-visible {
 .jsonl-viewer {
   position: absolute;
   inset: 0;
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  outline: none;
   background: #ffffff;
   scrollbar-color: #d4d4d4 transparent;
   scrollbar-width: thin;
+}
+
+.jsonl-layer {
+  position: relative;
+  min-width: 100%;
+  height: 100%;
 }
 
 .jsonl-viewer::-webkit-scrollbar,
@@ -419,9 +427,26 @@ textarea:focus-visible {
   background-clip: content-box;
 }
 
-.jsonl-spacer {
-  position: relative;
-  min-width: 100%;
+.virtual-scrollbar {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  bottom: 10px;
+  z-index: 4;
+  width: 10px;
+}
+
+.virtual-scrollbar-thumb {
+  position: absolute;
+  left: 2px;
+  width: 6px;
+  border-radius: 3px;
+  background: #c8c8c8;
+  cursor: default;
+}
+
+.virtual-scrollbar-thumb:hover {
+  background: #a8a8a8;
 }
 
 .jsonl-row {
@@ -581,6 +606,7 @@ textarea:focus-visible {
 }
 
 .parquet-column {
+  position: relative;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -588,16 +614,30 @@ textarea:focus-visible {
   gap: 1px;
   padding: 0 10px;
   border-right: 1px solid var(--border);
-  overflow: hidden;
+  overflow: visible;
 }
 
-.parquet-column span {
+.parquet-column-name {
   overflow: hidden;
   color: #555;
   font-size: 11.5px;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.parquet-column-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  z-index: 2;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+}
+
+.parquet-column-resizer:hover {
+  background: #cfe3ff;
 }
 
 .parquet-column small {
@@ -801,6 +841,30 @@ textarea:focus-visible {
 }
 
 /* Record editor */
+
+.cell-inspector {
+  flex: 0 0 212px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  background: #fcfcfc;
+}
+
+.cell-inspector-content {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  padding: 9px 12px;
+  color: #333;
+  background: #ffffff;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 
 .record-editor {
   flex: 0 0 212px;
