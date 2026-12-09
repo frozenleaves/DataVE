@@ -1,0 +1,67 @@
+# DataVE target architecture
+
+## Principles
+
+1. Large file content stays in `mmap` or on disk.
+2. The Rust core is the source of truth; the WebView owns only viewport state.
+3. Reads are windowed: visible byte/line/row ranges plus overscan.
+4. Text edits use a piece table or line overlay; Parquet edits use a copy-on-write overlay.
+5. Writes stream to a same-directory temporary file and atomically replace the target.
+6. Caches, queues, undo history and logs are byte-bounded.
+
+## Format strategy
+
+### JSONL
+
+- Read-only `mmap`.
+- Background newline scan using `memchr`.
+- Dense line offsets for normal files; sparse checkpoints for extreme line counts.
+- Per-line JSON validation only for visible lines.
+- Overlay keyed by physical line number.
+- Save streams original ranges and overlay changes.
+
+### JSON
+
+- Raw first paint while a sparse structural index is built.
+- Line starts, token checkpoints and object/array fold ranges.
+- No full DOM and no full AST in the UI.
+- Piece-table edits invalidate only affected index ranges.
+- Minified JSON requires token/segment virtualization.
+
+### Parquet
+
+- Read footer, schema and row-group metadata first.
+- Column projection, predicate pushdown and page/row-group LRU cache.
+- Canvas virtual grid receives only visible Arrow batches.
+- Edit overlay keyed by row group, row index and column.
+- Save rewrites a new Parquet file and applies the overlay while streaming.
+
+## Memory governance
+
+- `mmap` virtual size is not process RSS.
+- Decoded caches use a configurable byte budget.
+- IPC and worker queues are bounded and support cancellation.
+- Session close cancels work, drops mappings and clears caches.
+- Large inserted text may spill to temporary files.
+
+## UI direction
+
+The UI should feel close to Typora: quiet, light, and mostly text.
+
+- Top: only `文件 / 编辑 / 查找` menus.
+- Left: a narrow list of open files with size, line count, dirty marker and close action.
+- Main: full-width virtualized editor or table; no permanent inspector or dashboard.
+- Find: a slim inline bar, not a separate panel.
+- Status: one 24 px line with path, size, line count and save state.
+- Advanced tools such as schema, memory telemetry and fold outline are secondary and collapsible.
+
+## Performance acceptance targets
+
+Targets must be calibrated with generated 100 MB, 500 MB, 1 GB and 5 GB datasets.
+
+- 1 GB JSONL first viewport: under 1 second after mapping.
+- Full JSONL line index: under 10 seconds on a typical local SSD.
+- Scroll: 60 FPS, P95 frame under 16 ms.
+- Local edit acknowledgement: under 50 ms.
+- 1 GB file process RSS: target under 500 MB excluding OS file cache.
+- JS heap: target under 150 MB.

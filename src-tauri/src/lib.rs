@@ -1,0 +1,28 @@
+mod commands;
+pub mod core;
+mod state;
+
+use state::AppState;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            commands::open_jsonl,
+            commands::get_session_info,
+            commands::request_viewport,
+            commands::edit_line,
+            commands::delete_line,
+            commands::append_lines,
+            commands::undo,
+            commands::redo,
+            commands::save_session,
+            commands::search_jsonl,
+            commands::close_session,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running DataVE");
+}

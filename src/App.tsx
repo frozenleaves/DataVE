@@ -1,0 +1,849 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { FindBar } from "./components/FindBar";
+import { JsonlViewer } from "./components/JsonlViewer";
+import { MenuBar, type MenuDefinition } from "./components/MenuBar";
+import { RecordEditor } from "./components/RecordEditor";
+import { Sidebar } from "./components/Sidebar";
+import {
+  appendLines,
+  closeSession,
+  deleteLine,
+  editLine,
+  getSessionInfo,
+  openJsonl,
+  redo,
+  requestViewport,
+  saveSession,
+  searchJsonl,
+  undo,
+} from "./lib/api";
+import { filePathName, formatBytes, lineCountLabel } from "./lib/format";
+import type {
+  FileInfo,
+  SearchHit,
+  SearchResult,
+  Viewport,
+  ViewportLine,
+} from "./lib/types";
+import "./App.css";
+
+function samePath(left: string, right: string): boolean {
+  return left.replace(/\\/g, "/") === right.replace(/\\/g, "/");
+}
+
+export default function App() {
+  const [files, setFiles] = useState<FileInfo[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [viewport, setViewport] = useState<Viewport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState("就绪");
+  const [selectedLine, setSelectedLine] = useState<ViewportLine | null>(null);
+  const [editingLine, setEditingLine] = useState<ViewportLine | null>(null);
+  const [editorMode, setEditorMode] = useState<"edit" | "append" | null>(null);
+  const [editText, setEditText] = useState("");
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const [scrollToLine, setScrollToLine] = useState<number | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [lastFindQuery, setLastFindQuery] = useState("");
+  const [findResults, setFindResults] = useState<SearchResult | null>(null);
+  const [findIndex, setFindIndex] = useState(0);
+  const [finding, setFinding] = useState(false);
+
+  const filesRef = useRef<FileInfo[]>([]);
+  const activeIdRef = useRef<string | null>(null);
+  const lastLineRef = useRef<Record<string, number>>({});
+  const viewportRequestRef = useRef(0);
+
+  const activeInfo =
+    files.find((file) => file.session_id === activeId) ?? null;
+
+  const updateFile = useCallback((info: FileInfo) => {
+    setFiles((current) =>
+      current.map((file) =>
+        file.session_id === info.session_id ? info : file,
+      ),
+    );
+  }, []);
+
+  const loadViewport = useCallback(
+    async (startLine: number, count: number, targetSession?: string) => {
+      const session = targetSession ?? activeIdRef.current;
+      if (!session) return;
+
+      lastLineRef.current[session] = startLine;
+      const requestId = ++viewportRequestRef.current;
+      setLoading(true);
+      try {
+        const nextViewport = await requestViewport(session, startLine, count);
+        if (
+          requestId === viewportRequestRef.current &&
+          activeIdRef.current === session
+        ) {
+          setViewport(nextViewport);
+        }
+      } catch (reason) {
+        if (requestId === viewportRequestRef.current) {
+          setError(String(reason));
+        }
+      } finally {
+        if (requestId === viewportRequestRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [],
+  );
+
+  const handleRangeChange = useCallback(
+    (startLine: number, count: number) => {
+      void loadViewport(startLine, count);
+    },
+    [loadViewport],
+  );
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
+  useEffect(() => {
+    filesRef.current = files;
+  }, [files]);
+
+  useEffect(() => {
+    const title = activeInfo
+      ? `${activeInfo.dirty ? "● " : ""}${filePathName(activeInfo.path)} - DataVE`
+      : "DataVE";
+    void getCurrentWindow().setTitle(title).catch(() => undefined);
+  }, [activeInfo?.dirty, activeInfo?.path]);
+
+  useEffect(() => {
+    return () => {
+      for (const file of filesRef.current) {
+        void closeSession(file.session_id).catch(() => undefined);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const info = activeInfo;
+    if (!info || info.index_complete) return;
+
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      void getSessionInfo(info.session_id)
+        .then((latest) => {
+          if (!cancelled) updateFile(latest);
+        })
+        .catch(() => undefined);
+    }, 500);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeInfo?.index_complete, activeInfo?.session_id, updateFile]);
+
+  function activateSession(sessionId: string) {
+    activeIdRef.current = sessionId;
+    setActiveId(sessionId);
+    setViewport(null);
+    setSelectedLine(null);
+    setEditingLine(null);
+    setEditorMode(null);
+    setFindOpen(false);
+    setFindResults(null);
+    setLastFindQuery("");
+    setFindIndex(0);
+    setScrollToLine(lastLineRef.current[sessionId] ?? 1);
+    void loadViewport(lastLineRef.current[sessionId] ?? 1, 120, sessionId);
+  }
+
+  async function handleOpen() {
+    try {
+      const selected = await open({
+        multiple: true,
+        filters: [
+          { name: "JSONL 文件", extensions: ["jsonl", "ndjson"] },
+          { name: "所有文件", extensions: ["*"] },
+        ],
+      });
+      if (!selected) return;
+
+      const paths = Array.isArray(selected) ? selected : [selected];
+      if (paths.length === 0) return;
+
+      setOpening(true);
+      setError(null);
+      let last: FileInfo | null = null;
+
+      for (const path of paths) {
+        const existing = filesRef.current.find((file) =>
+          samePath(file.path, path),
+        );
+        if (existing) {
+          last = existing;
+          continue;
+        }
+
+        const info = await openJsonl(path);
+        filesRef.current = [...filesRef.current, info];
+        setFiles((current) => [...current, info]);
+        last = info;
+      }
+
+      if (last) {
+        activateSession(last.session_id);
+        setStatus(`已打开 ${paths.length} 个文件`);
+      }
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  async function closeFile(sessionId: string) {
+    const file = filesRef.current.find((item) => item.session_id === sessionId);
+    if (!file) return;
+    if (
+      file.dirty &&
+      !window.confirm(`“${filePathName(file.path)}”有未保存的修改，仍要关闭吗？`)
+    ) {
+      return;
+    }
+
+    try {
+      await closeSession(sessionId);
+    } catch {
+      // The session may already be gone; removing it from the UI is still safe.
+    }
+
+    const index = filesRef.current.findIndex(
+      (item) => item.session_id === sessionId,
+    );
+    const remaining = filesRef.current.filter(
+      (item) => item.session_id !== sessionId,
+    );
+    filesRef.current = remaining;
+    setFiles(remaining);
+    delete lastLineRef.current[sessionId];
+
+    if (activeIdRef.current === sessionId) {
+      const next = remaining[Math.min(index, remaining.length - 1)] ?? null;
+      if (next) {
+        activateSession(next.session_id);
+      } else {
+        activeIdRef.current = null;
+        setActiveId(null);
+        setViewport(null);
+        setSelectedLine(null);
+        setEditingLine(null);
+        setEditorMode(null);
+        setFindOpen(false);
+        setFindResults(null);
+        setScrollToLine(null);
+      }
+    }
+    setStatus("已关闭文件");
+  }
+
+  function openEditLine(line: ViewportLine) {
+    setSelectedLine(line);
+    setEditingLine(line);
+    setEditorMode("edit");
+    setEditText(line.text);
+    setEditorError(null);
+  }
+
+  function openAppend() {
+    if (!activeInfo || !activeInfo.index_complete) return;
+    setEditingLine(null);
+    setEditorMode("append");
+    setEditText("");
+    setEditorError(null);
+  }
+
+  async function saveEditor() {
+    const info = activeInfo;
+    if (!info || !editorMode) return;
+    if (!editText.trim()) {
+      setEditorError("记录不能为空。");
+      return;
+    }
+    if (editText.includes("\n") || editText.includes("\r")) {
+      setEditorError("JSONL 记录必须保持单行。");
+      return;
+    }
+
+    setBusy(true);
+    setEditorError(null);
+    try {
+      if (editorMode === "append") {
+        await appendLines(info.session_id, [editText]);
+        const latest = await getSessionInfo(info.session_id);
+        updateFile(latest);
+        const lineNumber = latest.total_lines ?? latest.indexed_lines;
+        setScrollToLine(lineNumber);
+        await loadViewport(Math.max(1, lineNumber - 20), 120, info.session_id);
+        setStatus("已追加记录");
+      } else if (editingLine) {
+        const result = await editLine(
+          info.session_id,
+          editingLine.line_number,
+          editText,
+        );
+        setViewport((current) =>
+          current
+            ? {
+                ...current,
+                version: result.version,
+                lines: current.lines.map((line) =>
+                  line.line_number === result.line.line_number
+                    ? result.line
+                    : line,
+                ),
+              }
+            : current,
+        );
+        setFiles((current) =>
+          current.map((file) =>
+            file.session_id === info.session_id
+              ? {
+                  ...file,
+                  version: result.version,
+                  dirty: true,
+                  undo_depth: file.undo_depth + 1,
+                  redo_depth: 0,
+                }
+              : file,
+          ),
+        );
+        setSelectedLine(result.line);
+        setStatus(`已更新第 ${result.line_number} 行`);
+      }
+
+      setEditorMode(null);
+      setEditingLine(null);
+      setEditText("");
+    } catch (reason) {
+      setEditorError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteEditingLine() {
+    const info = activeInfo;
+    if (!info || !editingLine) return;
+    if (!window.confirm(`确定删除第 ${editingLine.line_number} 行吗？`)) {
+      return;
+    }
+
+    setBusy(true);
+    setEditorError(null);
+    try {
+      const result = await deleteLine(
+        info.session_id,
+        editingLine.line_number,
+      );
+      setViewport((current) =>
+        current
+          ? {
+              ...current,
+              version: result.version,
+              lines: current.lines.map((line) =>
+                line.line_number === result.line.line_number
+                  ? result.line
+                  : line,
+              ),
+            }
+          : current,
+      );
+      setFiles((current) =>
+        current.map((file) =>
+          file.session_id === info.session_id
+            ? {
+                ...file,
+                version: result.version,
+                dirty: true,
+                undo_depth: file.undo_depth + 1,
+                redo_depth: 0,
+              }
+            : file,
+        ),
+      );
+      setSelectedLine(result.line);
+      setEditorMode(null);
+      setEditingLine(null);
+      setEditText("");
+      setStatus(`已删除第 ${result.line_number} 行`);
+    } catch (reason) {
+      setEditorError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSave(targetPath?: string) {
+    const info = filesRef.current.find(
+      (file) => file.session_id === activeIdRef.current,
+    );
+    if (!info || !info.index_complete) return;
+
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await saveSession(info.session_id, targetPath);
+      const latest = await getSessionInfo(info.session_id);
+      updateFile(latest);
+      await loadViewport(viewport?.start_line ?? 1, 120, info.session_id);
+      setStatus(`已保存 ${filePathName(result.path)}`);
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveAs() {
+    const info = activeInfo;
+    if (!info) return;
+    try {
+      const target = await save({
+        defaultPath: info.path,
+        filters: [
+          { name: "JSONL 文件", extensions: ["jsonl", "ndjson"] },
+          { name: "所有文件", extensions: ["*"] },
+        ],
+      });
+      if (target && !Array.isArray(target)) {
+        await handleSave(target);
+      }
+    } catch (reason) {
+      setError(String(reason));
+    }
+  }
+
+  async function refreshAfterHistory() {
+    const info = activeInfo;
+    if (!info) return;
+    const latest = await getSessionInfo(info.session_id);
+    updateFile(latest);
+    await loadViewport(viewport?.start_line ?? 1, 120, info.session_id);
+  }
+
+  async function handleUndo() {
+    const info = activeInfo;
+    if (!info || !info.index_complete) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await undo(info.session_id);
+      await refreshAfterHistory();
+      setStatus("已撤销");
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRedo() {
+    const info = activeInfo;
+    if (!info || !info.index_complete) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await redo(info.session_id);
+      await refreshAfterHistory();
+      setStatus("已重做");
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function jumpToHit(hit: SearchHit) {
+    setSelectedLine(null);
+    setScrollToLine(hit.line_number);
+    void loadViewport(Math.max(1, hit.line_number - 20), 120);
+  }
+
+  async function runSearch(query: string) {
+    const info = activeInfo;
+    if (!info || !info.index_complete) return;
+    if (!query) {
+      setFindResults(null);
+      setFindIndex(0);
+      setLastFindQuery("");
+      return;
+    }
+
+    setFinding(true);
+    setError(null);
+    try {
+      const result = await searchJsonl(info.session_id, query, 500);
+      setFindResults(result);
+      setLastFindQuery(query);
+      setFindIndex(0);
+      if (result.hits[0]) {
+        jumpToHit(result.hits[0]);
+      }
+      setStatus(
+        result.total_hits > 0
+          ? `找到 ${result.total_hits.toLocaleString()} 处`
+          : "未找到匹配内容",
+      );
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setFinding(false);
+    }
+  }
+
+  function findNext() {
+    setFindOpen(true);
+    if (!findQuery) return;
+    if (!findResults || lastFindQuery !== findQuery) {
+      void runSearch(findQuery);
+      return;
+    }
+    if (findResults.hits.length === 0) return;
+    const nextIndex = (findIndex + 1) % findResults.hits.length;
+    setFindIndex(nextIndex);
+    jumpToHit(findResults.hits[nextIndex]);
+  }
+
+  function findPrev() {
+    setFindOpen(true);
+    if (!findQuery) return;
+    if (!findResults || lastFindQuery !== findQuery) {
+      void runSearch(findQuery);
+      return;
+    }
+    if (findResults.hits.length === 0) return;
+    const prevIndex =
+      (findIndex - 1 + findResults.hits.length) % findResults.hits.length;
+    setFindIndex(prevIndex);
+    jumpToHit(findResults.hits[prevIndex]);
+  }
+
+  function submitFind() {
+    if (!findResults || lastFindQuery !== findQuery) {
+      void runSearch(findQuery);
+    } else {
+      findNext();
+    }
+  }
+
+  function closeFind() {
+    setFindOpen(false);
+    setFindResults(null);
+    setFindIndex(0);
+  }
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      const modifier = event.ctrlKey || event.metaKey;
+      const target = event.target;
+      const isTyping =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement;
+
+      if (modifier && event.key.toLowerCase() === "o") {
+        event.preventDefault();
+        void handleOpen();
+      } else if (modifier && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (event.shiftKey) {
+          void handleSaveAs();
+        } else {
+          void handleSave();
+        }
+      } else if (modifier && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        if (activeInfo?.index_complete) setFindOpen(true);
+      } else if (
+        modifier &&
+        !isTyping &&
+        event.key.toLowerCase() === "z"
+      ) {
+        event.preventDefault();
+        if (event.shiftKey) {
+          void handleRedo();
+        } else {
+          void handleUndo();
+        }
+      } else if (
+        modifier &&
+        !isTyping &&
+        event.key.toLowerCase() === "y"
+      ) {
+        event.preventDefault();
+        void handleRedo();
+      } else if (event.key === "F3") {
+        event.preventDefault();
+        if (event.shiftKey) {
+          findPrev();
+        } else {
+          findNext();
+        }
+      } else if (event.key === "Escape") {
+        if (editorMode) {
+          setEditorMode(null);
+          setEditingLine(null);
+        } else if (findOpen) {
+          closeFind();
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  });
+
+  const canSave =
+    Boolean(activeInfo?.dirty) &&
+    Boolean(activeInfo?.index_complete) &&
+    !busy;
+  const canUndo =
+    Boolean(activeInfo?.index_complete) &&
+    (activeInfo?.undo_depth ?? 0) > 0 &&
+    !busy;
+  const canRedo =
+    Boolean(activeInfo?.index_complete) &&
+    (activeInfo?.redo_depth ?? 0) > 0 &&
+    !busy;
+  const highlightLine =
+    findOpen && findResults?.hits[findIndex]
+      ? findResults.hits[findIndex].line_number
+      : null;
+
+  const menus: MenuDefinition[] = [
+    {
+      label: "文件",
+      items: [
+        {
+          label: "打开…",
+          shortcut: "Ctrl+O",
+          onSelect: () => void handleOpen(),
+          disabled: opening,
+        },
+        {
+          label: "保存",
+          shortcut: "Ctrl+S",
+          onSelect: () => void handleSave(),
+          disabled: !canSave,
+        },
+        {
+          label: "另存为…",
+          shortcut: "Ctrl+Shift+S",
+          onSelect: () => void handleSaveAs(),
+          disabled: !activeInfo || !activeInfo.index_complete || busy,
+        },
+        "separator",
+        {
+          label: "关闭文件",
+          onSelect: () => {
+            if (activeInfo) void closeFile(activeInfo.session_id);
+          },
+          disabled: !activeInfo,
+        },
+      ],
+    },
+    {
+      label: "编辑",
+      items: [
+        {
+          label: "撤销",
+          shortcut: "Ctrl+Z",
+          onSelect: () => void handleUndo(),
+          disabled: !canUndo,
+        },
+        {
+          label: "重做",
+          shortcut: "Ctrl+Shift+Z",
+          onSelect: () => void handleRedo(),
+          disabled: !canRedo,
+        },
+        "separator",
+        {
+          label: "编辑选中行…",
+          onSelect: () => {
+            if (selectedLine) openEditLine(selectedLine);
+          },
+          disabled:
+            !selectedLine || !activeInfo?.index_complete || busy,
+        },
+        {
+          label: "追加记录…",
+          onSelect: openAppend,
+          disabled: !activeInfo?.index_complete || busy,
+        },
+      ],
+    },
+    {
+      label: "查找",
+      items: [
+        {
+          label: "查找…",
+          shortcut: "Ctrl+F",
+          onSelect: () => {
+            if (activeInfo?.index_complete) setFindOpen(true);
+          },
+          disabled: !activeInfo?.index_complete,
+        },
+        {
+          label: "查找下一个",
+          shortcut: "F3",
+          onSelect: findNext,
+          disabled: !activeInfo?.index_complete,
+        },
+        {
+          label: "查找上一个",
+          shortcut: "Shift+F3",
+          onSelect: findPrev,
+          disabled: !activeInfo?.index_complete,
+        },
+      ],
+    },
+  ];
+
+  return (
+    <div className="app">
+      <MenuBar menus={menus} />
+
+      <div className="app-body">
+        <Sidebar
+          files={files}
+          activeId={activeId}
+          onOpen={() => void handleOpen()}
+          onSelect={activateSession}
+          onClose={(sessionId) => void closeFile(sessionId)}
+        />
+
+        <main className="editor-pane">
+          {findOpen && (
+            <FindBar
+              query={findQuery}
+              result={findResults}
+              currentIndex={findIndex}
+              busy={finding}
+              disabled={!activeInfo?.index_complete}
+              onQueryChange={(value) => {
+                setFindQuery(value);
+                if (!value) {
+                  setFindResults(null);
+                  setFindIndex(0);
+                }
+              }}
+              onSearch={submitFind}
+              onNext={findNext}
+              onPrev={findPrev}
+              onClose={closeFind}
+            />
+          )}
+
+          {error && (
+            <div className="error-line" role="alert">
+              <span>{error}</span>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setError(null)}
+                aria-label="关闭错误提示"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          {activeInfo ? (
+            <>
+              <div className="viewer-container">
+                <JsonlViewer
+                  info={activeInfo}
+                  viewport={viewport}
+                  loading={loading}
+                  scrollToLine={scrollToLine}
+                  selectedLineNumber={selectedLine?.line_number ?? null}
+                  highlightLineNumber={highlightLine}
+                  onRangeChange={handleRangeChange}
+                  onSelectLine={setSelectedLine}
+                  onEditLine={openEditLine}
+                />
+              </div>
+
+              {editorMode && (
+                <RecordEditor
+                  mode={editorMode}
+                  lineNumber={editingLine?.line_number ?? null}
+                  value={editText}
+                  busy={busy}
+                  error={editorError}
+                  onValueChange={(value) => {
+                    setEditText(value);
+                    if (editorError) setEditorError(null);
+                  }}
+                  onSave={() => void saveEditor()}
+                  onDelete={() => void deleteEditingLine()}
+                  onClose={() => {
+                    setEditorMode(null);
+                    setEditingLine(null);
+                    setEditText("");
+                    setEditorError(null);
+                  }}
+                />
+              )}
+            </>
+          ) : (
+            <div className="welcome">
+              <p className="welcome-title">打开一个文件开始</p>
+              <p className="welcome-sub">
+                JSONL 已支持，JSON 与 Parquet 将在后续里程碑接入
+              </p>
+              <button
+                type="button"
+                className="text-button is-primary"
+                onClick={() => void handleOpen()}
+                disabled={opening}
+              >
+                {opening ? "正在打开…" : "打开文件"}
+              </button>
+            </div>
+          )}
+        </main>
+      </div>
+
+      <footer className="statusbar">
+        <span className="status-path">
+          {activeInfo ? activeInfo.path : "未打开文件"}
+        </span>
+        <span className="status-meta">
+          {activeInfo
+            ? `${formatBytes(activeInfo.file_size)} · ${lineCountLabel(
+                activeInfo.total_lines,
+                activeInfo.indexed_lines,
+                activeInfo.index_complete,
+              )}`
+            : ""}
+        </span>
+        <span className="status-spacer" />
+        {loading && <span className="status-muted">载入中…</span>}
+        {activeInfo && (
+          <span className={activeInfo.dirty ? "status-dirty" : "status-saved"}>
+            {activeInfo.dirty ? "已修改" : "已保存"}
+          </span>
+        )}
+        <span className="status-muted">{status}</span>
+      </footer>
+    </div>
+  );
+}
