@@ -6,6 +6,7 @@ import {
   type UIEvent,
 } from "react";
 import type { FileInfo, ParquetRows } from "../lib/types";
+import { formatBytes } from "../lib/format";
 
 const ROW_HEIGHT = 28;
 const HEADER_HEIGHT = 44;
@@ -41,16 +42,25 @@ export function ParquetViewer({
 }: ParquetViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
+  const groupsRef = useRef<HTMLDivElement>(null);
   const animationFrameRef = useRef<number | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(600);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState(false);
   const [selected, setSelected] = useState<{
     row: number;
     column: number;
   } | null>(null);
 
   const allColumns = info.columns ?? [];
+  const rowGroups = info.row_groups ?? [];
+  const rowGroupStarts: number[] = [];
+  let rowGroupStart = 1;
+  for (const group of rowGroups) {
+    rowGroupStarts.push(rowGroupStart);
+    rowGroupStart += group.rows;
+  }
   const selectedColumns =
     visibleColumns.length > 0
       ? visibleColumns
@@ -84,17 +94,21 @@ export function ParquetViewer({
   }, []);
 
   useEffect(() => {
-    if (!pickerOpen) return;
+    if (!pickerOpen && !groupsOpen) return;
 
     function handlePointerDown(event: MouseEvent) {
-      if (!pickerRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (!pickerRef.current?.contains(target)) {
         setPickerOpen(false);
+      }
+      if (!groupsRef.current?.contains(target)) {
+        setGroupsOpen(false);
       }
     }
 
     document.addEventListener("mousedown", handlePointerDown);
     return () => document.removeEventListener("mousedown", handlePointerDown);
-  }, [pickerOpen]);
+  }, [groupsOpen, pickerOpen]);
 
   const visibleCount = Math.max(
     1,
@@ -210,6 +224,41 @@ export function ParquetViewer({
 
         {loading && <div className="viewer-loading">载入中…</div>}
         {!data && !loading && <div className="viewer-empty">暂无数据</div>}
+      </div>
+
+      <div className="parquet-rowgroup-picker" ref={groupsRef}>
+        <button
+          type="button"
+          className="parquet-columns-button"
+          onClick={() => setGroupsOpen((current) => !current)}
+          aria-expanded={groupsOpen}
+        >
+          行组 {rowGroups.length}
+        </button>
+
+        {groupsOpen && (
+          <div className="parquet-groups-popover">
+            {rowGroups.map((group, index) => (
+              <button
+                type="button"
+                className="parquet-group-option"
+                key={group.index}
+                onClick={() => {
+                  const viewer = containerRef.current;
+                  if (viewer) {
+                    viewer.scrollTop =
+                      (rowGroupStarts[index] - 1) * ROW_HEIGHT;
+                  }
+                  setGroupsOpen(false);
+                }}
+              >
+                <span>#{index}</span>
+                <span>{group.rows.toLocaleString()} 行</span>
+                <small>{formatBytes(group.compressed_size)}</small>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="parquet-column-picker" ref={pickerRef}>

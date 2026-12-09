@@ -33,6 +33,7 @@ optimization milestones.
 - Double-click a line to edit or delete it
 - Parquet files open as a virtualized table with schema type headers
 - The `列` control selects which Parquet columns are decoded and displayed
+- The `行组` control jumps to any Parquet row group and shows its size
 - Double-click a Parquet cell to edit it; blank input means `null`
 - The Parquet status line reports the current row-group cache size
 - `Ctrl+F` opens the find bar; `F3` / `Shift+F3` moves between hits
@@ -110,4 +111,6 @@ cargo test --manifest-path src-tauri/Cargo.toml --test parquet_bench -- --ignore
 - The Parquet reader projects selected columns and caches decoded row-group batches in a fixed 64 MB LRU; filtering and page-level caching are next.
 - Parquet editing supports scalar cast-compatible column types; nested/list columns are not editable yet.
 
-See [docs/architecture.md](docs/architecture.md) for the target design.
+See [docs/architecture.md](docs/architecture.md) for the target design and
+[docs/acceptance.md](docs/acceptance.md) for the delivered scope and known
+limitations.

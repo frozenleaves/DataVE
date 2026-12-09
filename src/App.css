@@ -684,6 +684,13 @@ textarea:focus-visible {
   z-index: 6;
 }
 
+.parquet-rowgroup-picker {
+  position: absolute;
+  top: 8px;
+  right: 106px;
+  z-index: 6;
+}
+
 .parquet-columns-button {
   height: 24px;
   padding: 0 8px;
@@ -736,6 +743,46 @@ textarea:focus-visible {
 }
 
 .parquet-column-option small {
+  color: #aaa;
+  font-size: 9.5px;
+}
+
+.parquet-groups-popover {
+  position: absolute;
+  top: 30px;
+  right: 0;
+  width: 280px;
+  max-height: 360px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+}
+
+.parquet-group-option {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 7px;
+  border-radius: 3px;
+  color: #444;
+  font-size: 11px;
+  text-align: left;
+}
+
+.parquet-group-option:hover {
+  background: var(--hover);
+}
+
+.parquet-group-option span:nth-child(2) {
+  color: #777;
+}
+
+.parquet-group-option small {
   color: #aaa;
   font-size: 9.5px;
 }
