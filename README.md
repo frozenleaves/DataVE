@@ -31,7 +31,7 @@ Parquet 的过滤条件下推、未修改行组字节级透传和更细粒度缓
 
 - Windows x64：`DataVE.exe`、NSIS 安装包、便携 ZIP
 - Linux x64：AppImage、DEB
-- macOS universal：需要在 macOS + Xcode 环境构建；仓库已提供原生 CI 配置
+- macOS arm64：`DataVE_0.1.1_aarch64.dmg`（Apple Silicon；Intel/universal 未包含）
 - 本版本更新了 VE 图标，并提供中文 / 英文 README
 
 产物默认输出到 `release/v0.1.1/`。打包和签名说明见 [docs/releasing.md](docs/releasing.md)。

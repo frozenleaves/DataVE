@@ -33,8 +33,8 @@ Release page: <https://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.1>
 
 - Windows x64: `DataVE.exe`, NSIS installer and portable ZIP
 - Linux x64: AppImage and DEB
-- macOS universal: must be built on macOS with Xcode; the repository contains
-  a native CI workflow for it
+- macOS arm64: `DataVE_0.1.1_aarch64.dmg` (Apple Silicon; Intel/universal
+  builds are not included)
 - This release updates the VE application icon and adds Chinese / English
   README files
 
