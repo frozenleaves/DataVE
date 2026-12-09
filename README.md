@@ -8,19 +8,19 @@ The current milestone implements the first vertical slice:
 - Typora-like minimal layout: menu bar, open-file sidebar, full-width editor
 - Multi-file sessions with per-file dirty state
 - Rust core using read-only memory mapping
-- Background JSONL line-index construction
-- Virtualized JSONL viewport with line numbers and JSON syntax colors
+- Background line-index construction for JSON and JSONL
+- Virtualized JSON / JSONL viewport with line numbers and syntax colors
 - Streaming full-file search with result navigation
-- Line edit/delete/append with undo/redo
+- Line edit/delete for both formats; append for JSONL
 - Streaming save to a temporary file followed by atomic replacement
 
-JSON single-document and Parquet support are planned for subsequent milestones.
+JSON structural folding and Parquet support are planned for subsequent milestones.
 
 ## UI
 
 - Top menus: 文件 / 编辑 / 查找
 - Left sidebar: open files with size, line count and dirty marker
-- Main pane: virtualized JSONL records with line numbers and syntax colors
+- Main pane: virtualized JSON / JSONL lines with line numbers and syntax colors
 - Double-click a line to edit or delete it
 - `Ctrl+F` opens the find bar; `F3` / `Shift+F3` moves between hits
 
@@ -31,7 +31,7 @@ WebView (React)
   └─ virtualized viewport / editing UI
         │ typed Tauri commands
 Rust core
-  ├─ mmap-backed JSONL document
+  ├─ mmap-backed JSON / JSONL document
   ├─ background line index
   ├─ edit overlay + undo/redo
   ├─ viewport queries
@@ -69,9 +69,9 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
 ## Current limitations
 
-- JSONL line edits reject raw newline characters.
+- Line edits reject raw newline characters.
+- JSON editing is currently line-level; structural folding and minified-JSON virtualization are not implemented yet.
 - Lines longer than 64 KiB are shown as truncated previews and are not inline-editable yet.
 - Parquet saving will be a copy-on-write rewrite, not an in-place update.
-- JSON single-document structural indexing is not implemented yet.
 
 See [docs/architecture.md](docs/architecture.md) for the target design.

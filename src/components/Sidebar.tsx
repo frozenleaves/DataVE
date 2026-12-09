@@ -53,7 +53,7 @@ export function Sidebar({
                 {file.dirty && <span className="dirty-dot" aria-label="已修改" />}
               </div>
               <div className="file-entry-meta">
-                {formatBytes(file.file_size)} ·{" "}
+                {file.format.toUpperCase()} · {formatBytes(file.file_size)} ·{" "}
                 {lineCountLabel(
                   file.total_lines,
                   file.indexed_lines,

@@ -10,6 +10,9 @@ import type {
 export const openJsonl = (path: string) =>
   invoke<FileInfo>("open_jsonl", { path });
 
+export const openJson = (path: string) =>
+  invoke<FileInfo>("open_json", { path });
+
 export const getSessionInfo = (sessionId: string) =>
   invoke<FileInfo>("get_session_info", { sessionId });
 

@@ -12,6 +12,7 @@ pub fn run() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             commands::open_jsonl,
+            commands::open_json,
             commands::get_session_info,
             commands::request_viewport,
             commands::edit_line,

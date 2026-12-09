@@ -1,4 +1,6 @@
-use crate::core::{EditResult, FileInfo, JsonlDocument, SaveResult, SearchResult, Viewport};
+use crate::core::{
+    DocumentKind, EditResult, FileInfo, JsonlDocument, SaveResult, SearchResult, Viewport,
+};
 use crate::state::AppState;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,15 +21,19 @@ fn get_document(state: &AppState, session_id: &str) -> Result<SharedDocument, St
         .ok_or_else(|| format!("unknown session: {session_id}"))
 }
 
-#[tauri::command]
-pub async fn open_jsonl(path: String, state: State<'_, AppState>) -> Result<FileInfo, String> {
+async fn open_document(
+    path: String,
+    kind: DocumentKind,
+    state: &AppState,
+) -> Result<FileInfo, String> {
     let path = PathBuf::from(path);
-    let document = tauri::async_runtime::spawn_blocking(move || JsonlDocument::open(path))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
+    let document =
+        tauri::async_runtime::spawn_blocking(move || JsonlDocument::open_with_kind(path, kind))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
 
-    let session_id = format!("jsonl-{}", NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed));
+    let session_id = format!("doc-{}", NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed));
     let info = document.info(session_id.clone());
     let mut sessions = state
         .sessions
@@ -35,6 +41,16 @@ pub async fn open_jsonl(path: String, state: State<'_, AppState>) -> Result<File
         .map_err(|_| "session manager poisoned".to_string())?;
     sessions.insert(session_id, Arc::new(Mutex::new(document)));
     Ok(info)
+}
+
+#[tauri::command]
+pub async fn open_jsonl(path: String, state: State<'_, AppState>) -> Result<FileInfo, String> {
+    open_document(path, DocumentKind::Jsonl, &state).await
+}
+
+#[tauri::command]
+pub async fn open_json(path: String, state: State<'_, AppState>) -> Result<FileInfo, String> {
+    open_document(path, DocumentKind::Json, &state).await
 }
 
 #[tauri::command]

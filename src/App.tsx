@@ -12,6 +12,7 @@ import {
   deleteLine,
   editLine,
   getSessionInfo,
+  openJson,
   openJsonl,
   redo,
   requestViewport,
@@ -31,6 +32,10 @@ import "./App.css";
 
 function samePath(left: string, right: string): boolean {
   return left.replace(/\\/g, "/") === right.replace(/\\/g, "/");
+}
+
+function isJsonDocument(path: string): boolean {
+  return path.toLowerCase().endsWith(".json");
 }
 
 export default function App() {
@@ -169,6 +174,8 @@ export default function App() {
       const selected = await open({
         multiple: true,
         filters: [
+          { name: "JSON / JSONL 文件", extensions: ["json", "jsonl", "ndjson"] },
+          { name: "JSON 文件", extensions: ["json"] },
           { name: "JSONL 文件", extensions: ["jsonl", "ndjson"] },
           { name: "所有文件", extensions: ["*"] },
         ],
@@ -191,7 +198,9 @@ export default function App() {
           continue;
         }
 
-        const info = await openJsonl(path);
+        const info = isJsonDocument(path)
+          ? await openJson(path)
+          : await openJsonl(path);
         filesRef.current = [...filesRef.current, info];
         setFiles((current) => [...current, info]);
         last = info;
@@ -263,6 +272,10 @@ export default function App() {
 
   function openAppend() {
     if (!activeInfo || !activeInfo.index_complete) return;
+    if (activeInfo.format === "json") {
+      setError("单文档 JSON 不支持追加记录，请直接编辑现有行。");
+      return;
+    }
     setEditingLine(null);
     setEditorMode("append");
     setEditText("");
@@ -277,7 +290,7 @@ export default function App() {
       return;
     }
     if (editText.includes("\n") || editText.includes("\r")) {
-      setEditorError("JSONL 记录必须保持单行。");
+      setEditorError("内容必须保持单行。");
       return;
     }
 
@@ -418,6 +431,8 @@ export default function App() {
       const target = await save({
         defaultPath: info.path,
         filters: [
+          { name: "JSON / JSONL 文件", extensions: ["json", "jsonl", "ndjson"] },
+          { name: "JSON 文件", extensions: ["json"] },
           { name: "JSONL 文件", extensions: ["jsonl", "ndjson"] },
           { name: "所有文件", extensions: ["*"] },
         ],
@@ -685,7 +700,10 @@ export default function App() {
         {
           label: "追加记录…",
           onSelect: openAppend,
-          disabled: !activeInfo?.index_complete || busy,
+          disabled:
+            !activeInfo?.index_complete ||
+            activeInfo?.format === "json" ||
+            busy,
         },
       ],
     },
@@ -807,7 +825,7 @@ export default function App() {
             <div className="welcome">
               <p className="welcome-title">打开一个文件开始</p>
               <p className="welcome-sub">
-                JSONL 已支持，JSON 与 Parquet 将在后续里程碑接入
+                JSON 与 JSONL 已支持，Parquet 将在后续里程碑接入
               </p>
               <button
                 type="button"

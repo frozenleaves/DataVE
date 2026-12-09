@@ -37,7 +37,7 @@ export function RecordEditor({
           <strong>
             {mode === "append" ? "追加记录" : `编辑第 ${lineNumber} 行`}
           </strong>
-          <span>JSONL 记录必须保持单行</span>
+          <span>内容必须保持单行</span>
         </div>
         <button
           type="button"
@@ -67,7 +67,7 @@ export function RecordEditor({
           }
         }}
         spellCheck={false}
-        placeholder='{"key":"value"}'
+        placeholder='{"key": "value"}'
       />
 
       {error && <div className="record-editor-error">{error}</div>}

@@ -19,16 +19,33 @@ use std::time::{Duration, Instant};
 const INDEX_CHUNK_SIZE: usize = 16 * 1024 * 1024;
 const MAX_PREVIEW_BYTES: usize = 64 * 1024;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentKind {
+    Jsonl,
+    Json,
+}
+
+impl DocumentKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Jsonl => "jsonl",
+            Self::Json => "json",
+        }
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum CoreError {
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
-    #[error("JSONL index is still building")]
+    #[error("line index is still building")]
     Indexing,
     #[error("line number out of range: {0}")]
     LineOutOfRange(u64),
     #[error("line text must not contain raw newline characters")]
     InvalidLine,
+    #[error("{0}")]
+    Unsupported(String),
     #[error("nothing to undo")]
     NoUndo,
     #[error("nothing to redo")]
@@ -114,6 +131,7 @@ enum EditCommand {
 
 pub struct JsonlDocument {
     path: PathBuf,
+    kind: DocumentKind,
     data: FileData,
     index: Arc<RwLock<LineIndex>>,
     index_cancel: Arc<AtomicBool>,
@@ -127,6 +145,14 @@ pub struct JsonlDocument {
 
 impl JsonlDocument {
     pub fn open(path: impl Into<PathBuf>) -> Result<Self, CoreError> {
+        Self::open_with_kind(path, DocumentKind::Jsonl)
+    }
+
+    pub fn open_json(path: impl Into<PathBuf>) -> Result<Self, CoreError> {
+        Self::open_with_kind(path, DocumentKind::Json)
+    }
+
+    pub fn open_with_kind(path: impl Into<PathBuf>, kind: DocumentKind) -> Result<Self, CoreError> {
         let path = path.into();
         let data = FileData::from_path(&path)?;
         let file_size = data.len();
@@ -141,6 +167,7 @@ impl JsonlDocument {
 
         Ok(Self {
             path,
+            kind,
             data,
             index,
             index_cancel,
@@ -172,7 +199,7 @@ impl JsonlDocument {
         FileInfo {
             session_id,
             path: self.path.to_string_lossy().into_owned(),
-            format: "jsonl".to_string(),
+            format: self.kind.as_str().to_string(),
             file_size: self.data.len(),
             version: self.version,
             indexed_lines: indexed_lines
@@ -250,6 +277,7 @@ impl JsonlDocument {
                         0,
                         false,
                         false,
+                        self.kind == DocumentKind::Jsonl,
                     ));
                 }
             }
@@ -400,6 +428,11 @@ impl JsonlDocument {
     }
 
     pub fn append_lines(&mut self, lines: Vec<String>) -> Result<u64, CoreError> {
+        if self.kind == DocumentKind::Json {
+            return Err(CoreError::Unsupported(
+                "cannot append a record to a single JSON document".to_string(),
+            ));
+        }
         if lines.is_empty() {
             return Ok(self.version);
         }
@@ -584,13 +617,22 @@ impl JsonlDocument {
                 byte_end,
                 false,
                 false,
+                self.kind == DocumentKind::Jsonl,
             ),
             None => {
                 let raw = strip_line_ending(
                     &self.data.as_slice()[byte_start as usize..byte_end as usize],
                 );
                 let (text, truncated) = preview_text(raw);
-                build_viewport_line(line_number, text, byte_start, byte_end, false, truncated)
+                build_viewport_line(
+                    line_number,
+                    text,
+                    byte_start,
+                    byte_end,
+                    false,
+                    truncated,
+                    self.kind == DocumentKind::Jsonl,
+                )
             }
         }
     }
@@ -852,8 +894,9 @@ fn build_viewport_line(
     byte_end: u64,
     deleted: bool,
     truncated: bool,
+    validate_json: bool,
 ) -> ViewportLine {
-    let (json_valid, json_error) = if deleted || truncated {
+    let (json_valid, json_error) = if deleted || truncated || !validate_json {
         (None, None)
     } else {
         match serde_json::from_str::<Value>(&text) {
@@ -1029,6 +1072,35 @@ mod tests {
         assert_eq!(viewport.lines.len(), 1);
         assert!(viewport.lines[0].truncated);
         assert_eq!(viewport.lines[0].json_valid, None);
+    }
+
+    #[test]
+    fn opens_json_document_without_per_line_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("document.json");
+        fs::write(&path, "{\n  \"name\": \"alpha\",\n  \"items\": [1, 2]\n}\n").unwrap();
+
+        let mut document = JsonlDocument::open_json(&path).unwrap();
+        assert!(document.wait_for_index(Duration::from_secs(2)));
+        assert_eq!(document.info("json".into()).format, "json");
+
+        let viewport = document.viewport("json".into(), 1, 10).unwrap();
+        assert_eq!(viewport.lines.len(), 4);
+        assert_eq!(viewport.lines[0].json_valid, None);
+        assert_eq!(viewport.lines[1].json_valid, None);
+
+        let result = document.search("alpha", 10).unwrap();
+        assert_eq!(result.total_hits, 1);
+        assert_eq!(result.hits[0].line_number, 2);
+
+        assert!(document.append_lines(vec!["{}".to_string()]).is_err());
+
+        document
+            .set_line(2, "  \"name\": \"beta\",".to_string())
+            .unwrap();
+        let output = dir.path().join("edited.json");
+        document.save(Some(output.clone())).unwrap();
+        assert!(fs::read_to_string(output).unwrap().contains("\"beta\""));
     }
 
     #[test]
