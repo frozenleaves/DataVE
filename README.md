@@ -24,6 +24,18 @@ The current milestone implements the first vertical slice:
 Parquet row-group passthrough, filtering and cache budgeting are the next
 optimization milestones.
 
+## Release v0.1.0
+
+- Windows x64: `release/v0.1.0/windows-x64/DataVE.exe`, NSIS installer and
+  portable ZIP, with `SHA256SUMS.txt`.
+- Linux x64: `release/v0.1.0/linux-x64/` AppImage and DEB, when built on
+  Linux/WSL.
+- macOS universal: build on macOS with
+  `pnpm tauri build --target universal-apple-darwin --bundles dmg,app`.
+- Native CI for Windows, macOS and Linux is defined in
+  `.gitea/workflows/release.yml`.
+- Packaging and signing notes: [docs/releasing.md](docs/releasing.md).
+
 ## UI
 
 - Top menus: 文件 / 编辑 / 查找

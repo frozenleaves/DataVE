@@ -13,6 +13,7 @@ dist-ssr
 *.local
 /target/
 /testdata/
+/release/
 *.tmp
 .datave-*
 
