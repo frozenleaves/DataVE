@@ -26,6 +26,8 @@ optimization milestones.
 
 ## Release v0.1.0
 
+Release page: <http://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.0>
+
 - Windows x64: `release/v0.1.0/windows-x64/DataVE.exe`, NSIS installer and
   portable ZIP, with `SHA256SUMS.txt`.
 - Linux x64: `release/v0.1.0/linux-x64/` AppImage and DEB.

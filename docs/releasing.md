@@ -1,5 +1,7 @@
 # Releasing DataVE
 
+Published releases: <http://git.lcx.ac.cn/frozenleaves/DataVE/releases>
+
 ## Version source
 
 Update the version in all three places before tagging:
