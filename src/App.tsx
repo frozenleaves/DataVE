@@ -11,6 +11,7 @@ import {
   type ParquetCellEdit,
 } from "./components/ParquetViewer";
 import { RecordEditor } from "./components/RecordEditor";
+import { ResizableBottomPanel } from "./components/ResizableBottomPanel";
 import { Sidebar } from "./components/Sidebar";
 import { TextEditor } from "./components/TextEditor";
 import {
@@ -1323,33 +1324,37 @@ export default function App() {
                 </div>
 
                 {inspectingCell && !editingCell && (
-                  <CellInspector
-                    cell={inspectingCell}
-                    onCopy={() => void copyCellContent(inspectingCell.value)}
-                    onEdit={() => openCellEditor(inspectingCell)}
-                    onClose={() => setInspectingCell(null)}
-                  />
+                  <ResizableBottomPanel>
+                    <CellInspector
+                      cell={inspectingCell}
+                      onCopy={() => void copyCellContent(inspectingCell.value)}
+                      onEdit={() => openCellEditor(inspectingCell)}
+                      onClose={() => setInspectingCell(null)}
+                    />
+                  </ResizableBottomPanel>
                 )}
 
                 {editingCell && (
-                  <CellEditor
-                    rowNumber={editingCell.rowNumber}
-                    columnName={editingCell.columnName}
-                    dataType={editingCell.dataType}
-                    value={cellText}
-                    busy={busy}
-                    error={cellError}
-                    onValueChange={(value) => {
-                      setCellText(value);
-                      if (cellError) setCellError(null);
-                    }}
-                    onSave={() => void saveCell()}
-                    onClose={() => {
-                      setEditingCell(null);
-                      setCellText("");
-                      setCellError(null);
-                    }}
-                  />
+                  <ResizableBottomPanel>
+                    <CellEditor
+                      rowNumber={editingCell.rowNumber}
+                      columnName={editingCell.columnName}
+                      dataType={editingCell.dataType}
+                      value={cellText}
+                      busy={busy}
+                      error={cellError}
+                      onValueChange={(value) => {
+                        setCellText(value);
+                        if (cellError) setCellError(null);
+                      }}
+                      onSave={() => void saveCell()}
+                      onClose={() => {
+                        setEditingCell(null);
+                        setCellText("");
+                        setCellError(null);
+                      }}
+                    />
+                  </ResizableBottomPanel>
                 )}
               </>
             ) : (
@@ -1370,25 +1375,27 @@ export default function App() {
                 </div>
 
                 {editorMode && (
-                  <RecordEditor
-                    mode={editorMode}
-                    lineNumber={editingLine?.line_number ?? null}
-                    value={editText}
-                    busy={busy}
-                    error={editorError}
-                    onValueChange={(value) => {
-                      setEditText(value);
-                      if (editorError) setEditorError(null);
-                    }}
-                    onSave={() => void saveEditor()}
-                    onDelete={() => void deleteEditingLine()}
-                    onClose={() => {
-                      setEditorMode(null);
-                      setEditingLine(null);
-                      setEditText("");
-                      setEditorError(null);
-                    }}
-                  />
+                  <ResizableBottomPanel>
+                    <RecordEditor
+                      mode={editorMode}
+                      lineNumber={editingLine?.line_number ?? null}
+                      value={editText}
+                      busy={busy}
+                      error={editorError}
+                      onValueChange={(value) => {
+                        setEditText(value);
+                        if (editorError) setEditorError(null);
+                      }}
+                      onSave={() => void saveEditor()}
+                      onDelete={() => void deleteEditingLine()}
+                      onClose={() => {
+                        setEditorMode(null);
+                        setEditingLine(null);
+                        setEditText("");
+                        setEditorError(null);
+                      }}
+                    />
+                  </ResizableBottomPanel>
                 )}
               </>
             )

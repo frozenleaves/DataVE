@@ -29,6 +29,8 @@ The current release implements the first complete product slice:
 - Markdown highlighting for headings, bold, italic, strikethrough, inline code,
   fenced code, links, lists and blockquotes
 - Drag files into the window to open them, including multiple files
+- Draggable sidebar width
+- Draggable height for the bottom record / cell editor panel
 - Atomic replacement for JSON, JSONL, Parquet and text saves
 
 Parquet predicate pushdown, untouched row-group byte passthrough and
@@ -63,6 +65,7 @@ Artifacts are written to `release/v0.1.2/`. Packaging and signing notes are in
 - Source highlighting is selected from the file extension; Markdown syntax is
   highlighted too
 - Dragging files over the window shows a drop overlay; releasing opens them
+- The sidebar and bottom editor panel have drag handles for resizing
 - Parquet files open as a virtualized table with schema type headers
 - The `列` (Columns) control selects which Parquet columns are decoded and displayed
 - Parquet column widths are draggable

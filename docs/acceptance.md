@@ -43,6 +43,7 @@ file list on the left, and a virtualized editor or table in the center.
 - Prism syntax highlighting is selected from the file extension, including
   Markdown headings, emphasis, code, links, lists and quotes.
 - Files can be dropped onto the window; multiple dropped paths are opened.
+- The sidebar width and bottom editor panel height are draggable and persisted.
 
 ### Parquet
 

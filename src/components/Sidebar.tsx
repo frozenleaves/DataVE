@@ -1,5 +1,14 @@
+import { useEffect, useRef, useState } from "react";
 import type { FileInfo } from "../lib/types";
 import { filePathName, formatBytes, lineCountLabel } from "../lib/format";
+
+const SIDEBAR_KEY = "datave.sidebarWidth";
+const MIN_SIDEBAR_WIDTH = 170;
+const MAX_SIDEBAR_WIDTH = 460;
+
+function clampSidebarWidth(value: number): number {
+  return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, value));
+}
 
 interface SidebarProps {
   files: FileInfo[];
@@ -16,8 +25,54 @@ export function Sidebar({
   onSelect,
   onClose,
 }: SidebarProps) {
+  const [width, setWidth] = useState(() => {
+    const saved = Number(window.localStorage.getItem(SIDEBAR_KEY));
+    return Number.isFinite(saved) && saved > 0
+      ? clampSidebarWidth(saved)
+      : 220;
+  });
+  const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  useEffect(() => {
+    window.localStorage.setItem(SIDEBAR_KEY, String(width));
+  }, [width]);
+
+  useEffect(() => {
+    function handleMouseMove(event: MouseEvent) {
+      const drag = dragRef.current;
+      if (!drag) return;
+      setWidth(clampSidebarWidth(drag.startWidth + event.clientX - drag.startX));
+    }
+
+    function handleMouseUp() {
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      document.body.classList.remove("is-resizing-x");
+    }
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, []);
+
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" style={{ width, flexBasis: width }}>
+      <div
+        className="sidebar-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整文件列表宽度"
+        title="拖拽调整文件列表宽度，双击复位"
+        onMouseDown={(event) => {
+          event.preventDefault();
+          dragRef.current = { startX: event.clientX, startWidth: width };
+          document.body.classList.add("is-resizing-x");
+        }}
+        onDoubleClick={() => setWidth(220)}
+      />
       <div className="sidebar-heading">
         <span>打开的文件</span>
         <button
