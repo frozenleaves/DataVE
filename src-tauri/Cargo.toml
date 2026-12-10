@@ -1,6 +1,6 @@
 [package]
 name = "datave"
-version = "0.1.1"
+version = "0.1.2"
 description = "High-performance JSON, JSONL and Parquet viewer/editor"
 authors = ["frozenleaves"]
 edition = "2024"

@@ -29,20 +29,18 @@ The current release implements the first complete product slice:
 Parquet predicate pushdown, untouched row-group byte passthrough and
 finer-grained caching are the next optimization milestones.
 
-## Release v0.1.1
+## Release v0.1.2
 
-Release page: <https://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.1>
+Release page: <https://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.2>
 
 - Windows x64: `DataVE.exe`, NSIS installer and portable ZIP
 - Linux x64: AppImage and DEB
-- macOS arm64: `DataVE_0.1.1_aarch64.dmg` (Apple Silicon; Intel/universal
-  builds are not included)
-- This release updates the VE application icon and adds Chinese / English
-  README files
-- The plain text / source editor is on the main branch but is not yet included
-  in the published v0.1.1 artifacts
+- Adds cursor-editable plain text / source files (TXT, Python, C/C++, Rust,
+  JS/TS, Markdown and more)
+- No macOS artifact in this release; Apple Silicon users can keep the v0.1.1
+  DMG
 
-Artifacts are written to `release/v0.1.1/`. Packaging and signing notes are in
+Artifacts are written to `release/v0.1.2/`. Packaging and signing notes are in
 [docs/releasing.md](docs/releasing.md).
 
 ## UI
