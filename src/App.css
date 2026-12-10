@@ -612,8 +612,39 @@ textarea:focus-visible {
 .text-editor {
   position: absolute;
   inset: 0;
+  display: flex;
   overflow: hidden;
   background: #ffffff;
+}
+
+.text-editor-gutter {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  height: 100%;
+  overflow: hidden;
+  border-right: 1px solid #ececec;
+  color: #b0b0b0;
+  background: #fbfbfb;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 21px;
+  user-select: none;
+}
+
+.text-editor-line-number {
+  position: absolute;
+  right: 10px;
+  height: 21px;
+  font-variant-numeric: tabular-nums;
+}
+
+.text-editor-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
 }
 
 .text-editor-highlight {
@@ -627,7 +658,7 @@ textarea:focus-visible {
   background: #ffffff;
   font-family: var(--mono);
   font-size: 12.5px;
-  line-height: 1.65;
+  line-height: 21px;
   tab-size: 4;
   white-space: pre;
   pointer-events: none;
@@ -657,7 +688,7 @@ textarea:focus-visible {
   background: transparent;
   font-family: var(--mono);
   font-size: 12.5px;
-  line-height: 1.65;
+  line-height: 21px;
   tab-size: 4;
   white-space: pre;
   overflow: auto;

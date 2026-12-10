@@ -22,8 +22,8 @@ The current release implements the first complete product slice:
 - Parquet column projection, column picker and draggable column widths
 - Bounded 64 MB LRU cache for decoded row-group batches
 - Parquet cell edit overlay with undo/redo and streaming rewrite save
-- Plain text / source editor: UTF-8, cursor editing, Tab indentation and
-  `Ctrl+S` atomic save
+- Plain text / source editor: UTF-8, cursor editing, Tab indentation,
+  virtualized line numbers and `Ctrl+S` atomic save
 - Prism syntax highlighting for Python, C/C++, Rust, JS/TS, JSON, Shell, SQL,
   Java, Go, C#, TOML, YAML, CSS and more
 - Markdown highlighting for headings, bold, italic, strikethrough, inline code,
@@ -58,6 +58,8 @@ Artifacts are written to `release/v0.1.2/`. Packaging and signing notes are in
 - Double-click a line to edit or delete it
 - TXT, Python, C/C++, Rust, JS/TS, Markdown and other source files open in a
   normal cursor-editable text editor
+- The text editor has a virtualized line-number gutter that follows vertical
+  scrolling
 - Source highlighting is selected from the file extension; Markdown syntax is
   highlighted too
 - Dragging files over the window shows a drop overlay; releasing opens them
