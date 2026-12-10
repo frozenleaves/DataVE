@@ -67,12 +67,12 @@ file list on the left, and a virtualized editor or table in the center.
 
 ## Verification
 
-- `cargo test`: 11 tests pass.
+- `cargo test`: 13 tests pass.
 - `cargo clippy --all-targets -- -D warnings`: pass.
 - `cargo fmt --check`: pass.
 - `pnpm build`: pass.
 - Manual UI checks for JSON folding, JSONL editing, Parquet editing, find,
-  column projection and row-group navigation.
+  column projection, row-group navigation and the plain text editor.
 
 ### Measured locally
 
