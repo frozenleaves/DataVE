@@ -28,6 +28,9 @@ The current release implements the first complete product slice:
   Java, Go, C#, TOML, YAML, CSS and more
 - Markdown highlighting for headings, bold, italic, strikethrough, inline code,
   fenced code, links, lists and blockquotes
+- Markdown source / preview / split views with live preview updates
+- Unclosed code fences and temporary syntax mistakes do not invalidate the
+  preview; the last successful render is kept on unexpected errors
 - Drag files into the window to open them, including multiple files
 - Draggable sidebar width
 - Draggable height for the bottom record / cell editor panel
@@ -65,6 +68,8 @@ Artifacts are written to `release/v0.1.3/`. Packaging and signing notes are in
   scrolling
 - Source highlighting is selected from the file extension; Markdown syntax is
   highlighted too
+- Markdown files expose `源码 / 预览 / 对照` (Source / Preview / Split) at
+  the top right; split view renders the preview live while editing on the left
 - Dragging files over the window shows a drop overlay; releasing opens them
 - The sidebar and bottom editor panel have drag handles for resizing
 - Parquet files open as a virtualized table with schema type headers
@@ -153,6 +158,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --test parquet_bench -- --ignore
 - Parquet editing supports scalar cast-compatible column types; nested/list columns are not editable yet.
 - The plain text / source editor currently accepts UTF-8 files up to 32 MiB; larger files are rejected.
 - Syntax highlighting is enabled up to 300,000 characters; larger files remain editable as plain text.
+- Markdown preview is also limited to 300,000 characters; preview HTML is sanitized with DOMPurify.
 
 See [docs/architecture.md](docs/architecture.md) for the target design and
 [docs/acceptance.md](docs/acceptance.md) for the delivered scope and known

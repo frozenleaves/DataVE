@@ -44,6 +44,10 @@ file list on the left, and a virtualized editor or table in the center.
   Markdown headings, emphasis, code, links, lists and quotes.
 - Files can be dropped onto the window; multiple dropped paths are opened.
 - The sidebar width and bottom editor panel height are draggable and persisted.
+- Markdown files expose Source / Preview / Split views. Split view updates the
+  rendered preview live from the left editor.
+- Unclosed code fences show a hint without dropping the preview; parse failures
+  keep the last successful HTML and preview HTML is sanitized with DOMPurify.
 
 ### Parquet
 

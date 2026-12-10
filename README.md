@@ -24,6 +24,8 @@ DataVE 是一个跨平台、内存可控的大文件 JSON / JSONL / Parquet 查�
 - 普通文本 / 源代码文件编辑器：UTF-8、光标编辑、Tab 缩进、虚拟化行号、`Ctrl+S` 原子保存
 - Prism 语法着色，覆盖 Python、C/C++、Rust、JS/TS、JSON、Shell、SQL、Java、Go、C#、TOML、YAML、CSS 等
 - Markdown 标题、粗体、斜体、删除线、行内代码、代码块、链接、列表、引用等语法着色
+- Markdown 源码 / 预览 / 左右对照三种视图，编辑实时同步预览
+- 未闭合代码块、临时语法错误不会让整个预览失效；渲染异常时保留上一次可用内容
 - 支持把文件直接拖拽到窗口中打开，支持多文件拖拽
 - 左侧文件列表宽度可拖拽调整
 - 下方记录 / 单元格编辑区高度可拖拽调整
@@ -54,6 +56,7 @@ Parquet 的过滤条件下推、未修改行组字节级透传和更细粒度缓
 - TXT、Python、C/C++、Rust、JS/TS、Markdown 等文本/源代码文件以普通编辑器打开，可直接用光标编辑
 - 文本/源代码编辑器带左侧行号，行号随滚动虚拟化，不影响大文件性能
 - 文本/源代码按扩展名自动选择语法着色；Markdown 标记也会着色
+- Markdown 文件右上角提供 `源码 / 预览 / 对照` 切换；对照模式左侧编辑、右侧实时渲染
 - 文件拖入窗口时显示“松开以打开文件”，松开后自动打开
 - 左侧列表与下方编辑区都提供拖拽手柄，可调整宽度 / 高度
 - Parquet 以虚拟化表格打开，表头显示 Schema 类型
@@ -140,5 +143,6 @@ cargo test --manifest-path src-tauri/Cargo.toml --test parquet_bench -- --ignore
 - Parquet 编辑支持标量且可转换的列类型；嵌套/list 列暂不可编辑
 - 普通文本 / 源代码编辑器目前限制 UTF-8 文件且最大 32 MiB；超过限制会拒绝打开
 - 语法着色只对 300,000 字符以内的文本启用；更大文件仍可编辑，但显示为纯文本
+- Markdown 预览同样限制为 300,000 字符；预览中的 HTML 会经过 DOMPurify 清理
 
 架构设计见 [docs/architecture.md](docs/architecture.md)，交付范围和已知限制见 [docs/acceptance.md](docs/acceptance.md)。

@@ -5,6 +5,11 @@ import { CellEditor } from "./components/CellEditor";
 import { CellInspector } from "./components/CellInspector";
 import { FindBar } from "./components/FindBar";
 import { JsonlViewer } from "./components/JsonlViewer";
+import { MarkdownPreview } from "./components/MarkdownPreview";
+import {
+  MarkdownViewToggle,
+  type MarkdownViewMode,
+} from "./components/MarkdownViewToggle";
 import { MenuBar, type MenuDefinition } from "./components/MenuBar";
 import {
   ParquetViewer,
@@ -68,11 +73,22 @@ function isParquetDocument(path: string): boolean {
   return path.toLowerCase().endsWith(".parquet");
 }
 
+function isMarkdownDocument(path: string): boolean {
+  const lower = path.toLowerCase();
+  return (
+    lower.endsWith(".md") ||
+    lower.endsWith(".markdown") ||
+    lower.endsWith(".mdx")
+  );
+}
+
 export default function App() {
   const [files, setFiles] = useState<FileInfo[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [viewport, setViewport] = useState<Viewport | null>(null);
   const [textContent, setTextContent] = useState<string | null>(null);
+  const [markdownView, setMarkdownView] =
+    useState<MarkdownViewMode>("source");
   const [parquetRows, setParquetRows] = useState<ParquetRows | null>(null);
   const [parquetColumns, setParquetColumns] = useState<number[]>([]);
   const [loading, setLoading] = useState(false);
@@ -111,6 +127,21 @@ export default function App() {
 
   const activeInfo =
     files.find((file) => file.session_id === activeId) ?? null;
+  const isMarkdown =
+    activeInfo?.format === "text" && isMarkdownDocument(activeInfo.path);
+  const textEditor =
+    activeInfo?.format === "text" ? (
+      <TextEditor
+        key={activeInfo.session_id}
+        content={textContent}
+        language={languageForPath(activeInfo.path)}
+        loading={loading}
+        onChange={handleTextChange}
+      />
+    ) : null;
+  const markdownPreview = (
+    <MarkdownPreview content={textContent} loading={loading} />
+  );
 
   const updateFile = useCallback((info: FileInfo) => {
     setFiles((current) =>
@@ -320,6 +351,7 @@ export default function App() {
     setEditingCell(null);
     setInspectingCell(null);
     setEditorMode(null);
+    setMarkdownView("source");
     setFindOpen(false);
     setFindResults(null);
     setLastFindQuery("");
@@ -1299,15 +1331,32 @@ export default function App() {
 
           {activeInfo ? (
             activeInfo.format === "text" ? (
-              <div className="viewer-container">
-                <TextEditor
-                  key={activeInfo.session_id}
-                  content={textContent}
-                  language={languageForPath(activeInfo.path)}
-                  loading={loading}
-                  onChange={handleTextChange}
-                />
-              </div>
+              isMarkdown ? (
+                <div className="markdown-workspace">
+                  <div className="markdown-toolbar">
+                    <span className="markdown-toolbar-title">Markdown</span>
+                    <MarkdownViewToggle
+                      mode={markdownView}
+                      onChange={setMarkdownView}
+                    />
+                  </div>
+
+                  {markdownView === "source" && (
+                    <div className="markdown-pane">{textEditor}</div>
+                  )}
+                  {markdownView === "preview" && markdownPreview}
+                  {markdownView === "split" && (
+                    <div className="markdown-split">
+                      <div className="markdown-split-source">{textEditor}</div>
+                      <div className="markdown-split-preview">
+                        {markdownPreview}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="viewer-container">{textEditor}</div>
+              )
             ) : activeInfo.format === "parquet" ? (
               <>
                 <div className="viewer-container">

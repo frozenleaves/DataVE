@@ -24,6 +24,53 @@ import "prismjs/components/prism-markdown";
 
 export const MAX_HIGHLIGHT_CHARS = 300_000;
 
+const fenceAliases: Record<string, string> = {
+  py: "python",
+  python: "python",
+  c: "c",
+  h: "c",
+  cpp: "cpp",
+  "c++": "cpp",
+  cxx: "cpp",
+  rs: "rust",
+  rust: "rust",
+  js: "javascript",
+  javascript: "javascript",
+  mjs: "javascript",
+  jsx: "jsx",
+  ts: "typescript",
+  typescript: "typescript",
+  tsx: "tsx",
+  json: "json",
+  jsonc: "json",
+  md: "markdown",
+  markdown: "markdown",
+  toml: "toml",
+  yaml: "yaml",
+  yml: "yaml",
+  ini: "ini",
+  cfg: "ini",
+  sh: "bash",
+  bash: "bash",
+  shell: "bash",
+  zsh: "bash",
+  ps1: "powershell",
+  powershell: "powershell",
+  html: "markup",
+  htm: "markup",
+  xml: "markup",
+  svg: "markup",
+  css: "css",
+  scss: "css",
+  less: "css",
+  sql: "sql",
+  java: "java",
+  go: "go",
+  cs: "csharp",
+  "c#": "csharp",
+  csharp: "csharp",
+};
+
 const languageByExtension: Record<string, string> = {
   py: "python",
   pyw: "python",
@@ -71,6 +118,15 @@ const languageByExtension: Record<string, string> = {
   go: "go",
   cs: "csharp",
 };
+
+export function normalizeFenceLanguage(
+  language: string | null | undefined,
+): string | null {
+  if (!language) return null;
+  const first = language.trim().toLowerCase().split(/\s+/)[0];
+  if (!first) return null;
+  return fenceAliases[first] ?? null;
+}
 
 export function languageForPath(path: string): string | null {
   const name = path.replace(/\\/g, "/").split("/").pop() ?? "";
