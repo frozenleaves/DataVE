@@ -2,7 +2,7 @@ use crate::core::fs_util::atomic_replace;
 use crate::core::protocol::{FileInfo, SaveResult};
 use std::fs::{self, OpenOptions};
 use std::io::{BufWriter, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
@@ -119,7 +119,7 @@ impl TextDocument {
         writer.get_ref().sync_all()?;
         drop(writer);
 
-        atomic_replace(&temp_path, &target)?;
+        replace_with_retry(&temp_path, &target)?;
 
         self.path = target.clone();
         self.file_size = self.content.len() as u64;
@@ -133,6 +133,23 @@ impl TextDocument {
             version: self.version,
         })
     }
+}
+
+fn replace_with_retry(temp_path: &Path, target: &Path) -> Result<(), TextCoreError> {
+    let mut last_error = None;
+    for attempt in 0..5 {
+        match atomic_replace(temp_path, target) {
+            Ok(()) => return Ok(()),
+            Err(error) if matches!(error.raw_os_error(), Some(32) | Some(33)) && attempt < 4 => {
+                last_error = Some(error);
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(error) => return Err(TextCoreError::Io(error)),
+        }
+    }
+    Err(TextCoreError::Io(
+        last_error.expect("retry loop records an error"),
+    ))
 }
 
 #[cfg(test)]

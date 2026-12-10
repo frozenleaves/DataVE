@@ -24,6 +24,11 @@ The current release implements the first complete product slice:
 - Parquet cell edit overlay with undo/redo and streaming rewrite save
 - Plain text / source editor: UTF-8, cursor editing, Tab indentation and
   `Ctrl+S` atomic save
+- Prism syntax highlighting for Python, C/C++, Rust, JS/TS, JSON, Shell, SQL,
+  Java, Go, C#, TOML, YAML, CSS and more
+- Markdown highlighting for headings, bold, italic, strikethrough, inline code,
+  fenced code, links, lists and blockquotes
+- Drag files into the window to open them, including multiple files
 - Atomic replacement for JSON, JSONL, Parquet and text saves
 
 Parquet predicate pushdown, untouched row-group byte passthrough and
@@ -53,6 +58,9 @@ Artifacts are written to `release/v0.1.2/`. Packaging and signing notes are in
 - Double-click a line to edit or delete it
 - TXT, Python, C/C++, Rust, JS/TS, Markdown and other source files open in a
   normal cursor-editable text editor
+- Source highlighting is selected from the file extension; Markdown syntax is
+  highlighted too
+- Dragging files over the window shows a drop overlay; releasing opens them
 - Parquet files open as a virtualized table with schema type headers
 - The `列` (Columns) control selects which Parquet columns are decoded and displayed
 - Parquet column widths are draggable
@@ -138,6 +146,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --test parquet_bench -- --ignore
 - The Parquet reader projects selected columns and caches decoded row-group batches in a fixed 64 MB LRU; filtering and page-level caching are next.
 - Parquet editing supports scalar cast-compatible column types; nested/list columns are not editable yet.
 - The plain text / source editor currently accepts UTF-8 files up to 32 MiB; larger files are rejected.
+- Syntax highlighting is enabled up to 300,000 characters; larger files remain editable as plain text.
 
 See [docs/architecture.md](docs/architecture.md) for the target design and
 [docs/acceptance.md](docs/acceptance.md) for the delivered scope and known

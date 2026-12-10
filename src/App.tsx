@@ -39,6 +39,7 @@ import {
   undoParquet,
 } from "./lib/api";
 import { filePathName, formatBytes, lineCountLabel } from "./lib/format";
+import { languageForPath } from "./lib/highlight";
 import type {
   FileInfo,
   ParquetRows,
@@ -75,6 +76,7 @@ export default function App() {
   const [parquetColumns, setParquetColumns] = useState<number[]>([]);
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("就绪");
@@ -104,6 +106,7 @@ export default function App() {
   const viewportRef = useRef<Viewport | null>(null);
   const viewportRequestRef = useRef(0);
   const textRequestRef = useRef(0);
+  const openPathsRef = useRef<(paths: string[]) => void>(() => undefined);
 
   const activeInfo =
     files.find((file) => file.session_id === activeId) ?? null;
@@ -224,6 +227,39 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    void getCurrentWindow()
+      .onDragDropEvent((event) => {
+        const payload = event.payload;
+        if (payload.type === "enter") {
+          setDragActive(true);
+        } else if (payload.type === "leave") {
+          setDragActive(false);
+        } else if (payload.type === "drop") {
+          setDragActive(false);
+          if (payload.paths.length > 0) {
+            openPathsRef.current(payload.paths);
+          }
+        }
+      })
+      .then((stop) => {
+        if (disposed) {
+          stop();
+        } else {
+          unlisten = stop;
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  useEffect(() => {
     const info = activeInfo;
     if (!info || info.index_complete) return;
 
@@ -296,6 +332,50 @@ export default function App() {
       void loadViewport(lastLineRef.current[sessionId] ?? 1, 120, sessionId);
     }
   }
+
+  async function openPaths(paths: string[]) {
+    if (paths.length === 0) return;
+
+    setOpening(true);
+    setError(null);
+    try {
+      let last: FileInfo | null = null;
+
+      for (const path of paths) {
+        const existing = filesRef.current.find((file) =>
+          samePath(file.path, path),
+        );
+        if (existing) {
+          last = existing;
+          continue;
+        }
+
+        const info = isParquetDocument(path)
+          ? await openParquet(path)
+          : isJsonDocument(path)
+            ? await openJson(path)
+            : isJsonlDocument(path)
+              ? await openJsonl(path)
+              : await openText(path);
+        filesRef.current = [...filesRef.current, info];
+        setFiles((current) => [...current, info]);
+        last = info;
+      }
+
+      if (last) {
+        activateSession(last.session_id);
+        setStatus(`已打开 ${paths.length} 个文件`);
+      }
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  openPathsRef.current = (paths) => {
+    void openPaths(paths);
+  };
 
   async function handleOpen() {
     try {
@@ -379,39 +459,9 @@ export default function App() {
       const paths = Array.isArray(selected) ? selected : [selected];
       if (paths.length === 0) return;
 
-      setOpening(true);
-      setError(null);
-      let last: FileInfo | null = null;
-
-      for (const path of paths) {
-        const existing = filesRef.current.find((file) =>
-          samePath(file.path, path),
-        );
-        if (existing) {
-          last = existing;
-          continue;
-        }
-
-        const info = isParquetDocument(path)
-          ? await openParquet(path)
-          : isJsonDocument(path)
-            ? await openJson(path)
-            : isJsonlDocument(path)
-              ? await openJsonl(path)
-              : await openText(path);
-        filesRef.current = [...filesRef.current, info];
-        setFiles((current) => [...current, info]);
-        last = info;
-      }
-
-      if (last) {
-        activateSession(last.session_id);
-        setStatus(`已打开 ${paths.length} 个文件`);
-      }
+      await openPaths(paths);
     } catch (reason) {
       setError(String(reason));
-    } finally {
-      setOpening(false);
     }
   }
 
@@ -1252,6 +1302,7 @@ export default function App() {
                 <TextEditor
                   key={activeInfo.session_id}
                   content={textContent}
+                  language={languageForPath(activeInfo.path)}
                   loading={loading}
                   onChange={handleTextChange}
                 />
@@ -1359,6 +1410,12 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {dragActive && (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-card">松开以打开文件</div>
+        </div>
+      )}
 
       <footer className="statusbar">
         <span className="status-path">

@@ -39,6 +39,9 @@ file list on the left, and a virtualized editor or table in the center.
 - UTF-8 input, 32 MiB limit, binary files rejected.
 - Tab inserts an indentation character; native textarea undo/redo works.
 - `Ctrl+S` saves the full buffer through a temporary file and atomic replace.
+- Prism syntax highlighting is selected from the file extension, including
+  Markdown headings, emphasis, code, links, lists and quotes.
+- Files can be dropped onto the window; multiple dropped paths are opened.
 
 ### Parquet
 

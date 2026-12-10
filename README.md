@@ -22,6 +22,9 @@ DataVE 是一个跨平台、内存可控的大文件 JSON / JSONL / Parquet 查�
 - 64 MB 有界 LRU 行组解码缓存
 - Parquet 单元格编辑覆盖层、撤销/重做、流式重写保存
 - 普通文本 / 源代码文件编辑器：UTF-8、光标编辑、Tab 缩进、`Ctrl+S` 原子保存
+- Prism 语法着色，覆盖 Python、C/C++、Rust、JS/TS、JSON、Shell、SQL、Java、Go、C#、TOML、YAML、CSS 等
+- Markdown 标题、粗体、斜体、删除线、行内代码、代码块、链接、列表、引用等语法着色
+- 支持把文件直接拖拽到窗口中打开，支持多文件拖拽
 - JSON / JSONL / Parquet / 文本保存均使用原子替换
 
 Parquet 的过滤条件下推、未修改行组字节级透传和更细粒度缓存是后续优化方向。
@@ -46,6 +49,8 @@ Parquet 的过滤条件下推、未修改行组字节级透传和更细粒度缓
 - JSON 折叠箭头位于左侧 gutter，可折叠对象/数组区间
 - 双击行进行编辑或删除
 - TXT、Python、C/C++、Rust、JS/TS、Markdown 等文本/源代码文件以普通编辑器打开，可直接用光标编辑
+- 文本/源代码按扩展名自动选择语法着色；Markdown 标记也会着色
+- 文件拖入窗口时显示“松开以打开文件”，松开后自动打开
 - Parquet 以虚拟化表格打开，表头显示 Schema 类型
 - `列` 控制需要解码和显示的 Parquet 列
 - Parquet 列宽可拖拽调整
@@ -129,5 +134,6 @@ cargo test --manifest-path src-tauri/Cargo.toml --test parquet_bench -- --ignore
 - Parquet 当前按列投影，并使用固定 64 MB 的 LRU 缓存；过滤和页级缓存仍在后续计划中
 - Parquet 编辑支持标量且可转换的列类型；嵌套/list 列暂不可编辑
 - 普通文本 / 源代码编辑器目前限制 UTF-8 文件且最大 32 MiB；超过限制会拒绝打开
+- 语法着色只对 300,000 字符以内的文本启用；更大文件仍可编辑，但显示为纯文本
 
 架构设计见 [docs/architecture.md](docs/architecture.md)，交付范围和已知限制见 [docs/acceptance.md](docs/acceptance.md)。

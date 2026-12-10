@@ -584,15 +584,69 @@ textarea:focus-visible {
   font-size: 9.5px;
 }
 
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: rgba(244, 248, 255, 0.72);
+  backdrop-filter: blur(2px);
+}
+
+.drop-card {
+  padding: 22px 32px;
+  border: 1.5px dashed #9dbbeb;
+  border-radius: 10px;
+  color: #3c6ca8;
+  background: rgba(255, 255, 255, 0.94);
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  box-shadow: 0 10px 32px rgba(44, 88, 150, 0.12);
+}
+
 /* Plain text / source editor */
 
 .text-editor {
   position: absolute;
   inset: 0;
+  overflow: hidden;
   background: #ffffff;
 }
 
+.text-editor-highlight {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  margin: 0;
+  padding: 16px 20px;
+  overflow: hidden;
+  color: #333;
+  background: #ffffff;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  tab-size: 4;
+  white-space: pre;
+  pointer-events: none;
+  user-select: none;
+}
+
+.text-editor-highlight code {
+  display: block;
+  min-width: 100%;
+  width: max-content;
+  font: inherit;
+  white-space: pre;
+  will-change: transform;
+}
+
 .text-editor-area {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   width: 100%;
   height: 100%;
   display: block;
@@ -600,8 +654,7 @@ textarea:focus-visible {
   border: 0;
   outline: none;
   resize: none;
-  color: #333;
-  background: #ffffff;
+  background: transparent;
   font-family: var(--mono);
   font-size: 12.5px;
   line-height: 1.65;
@@ -611,12 +664,141 @@ textarea:focus-visible {
   caret-color: #2f6fdd;
 }
 
+.text-editor-area.is-highlighted {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.text-editor-area.is-plain {
+  color: #333;
+  background: #ffffff;
+  -webkit-text-fill-color: currentColor;
+}
+
 .text-editor-area::selection {
+  background: rgba(47, 111, 221, 0.18);
+}
+
+.text-editor-area.is-plain::selection {
   background: #dce9ff;
 }
 
 .text-editor-area::placeholder {
   color: #bbb;
+  -webkit-text-fill-color: #bbb;
+}
+
+/* Prism light theme */
+
+.token.comment,
+.token.prolog,
+.token.doctype,
+.token.cdata {
+  color: #8a9099;
+  font-style: italic;
+}
+
+.token.punctuation {
+  color: #6b7280;
+}
+
+.token.property,
+.token.tag,
+.token.constant,
+.token.symbol,
+.token.deleted {
+  color: #b45309;
+}
+
+.token.boolean,
+.token.number {
+  color: #b45309;
+}
+
+.token.selector,
+.token.attr-name,
+.token.string,
+.token.char,
+.token.builtin,
+.token.inserted {
+  color: #2f7d5a;
+}
+
+.token.operator,
+.token.entity,
+.token.url {
+  color: #6b7280;
+}
+
+.token.atrule,
+.token.attr-value,
+.token.keyword {
+  color: #7c3aed;
+}
+
+.token.function,
+.token.class-name {
+  color: #2563eb;
+}
+
+.token.regex,
+.token.important,
+.token.variable {
+  color: #c2410c;
+}
+
+/* Markdown tokens */
+
+.token.title,
+.token.title .token.punctuation,
+.token.title.important {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.token.bold {
+  font-weight: 700;
+}
+
+.token.italic {
+  font-style: italic;
+}
+
+.token.strike {
+  text-decoration: line-through;
+}
+
+.token.blockquote {
+  color: #6b7280;
+}
+
+.token.blockquote .token.punctuation {
+  color: #9ca3af;
+}
+
+.token.list .token.punctuation {
+  color: #7c3aed;
+}
+
+.token.code,
+.token.code-snippet {
+  color: #2f7d5a;
+  background: #f3f7f4;
+}
+
+.token.url,
+.token.link {
+  color: #2563eb;
+  text-decoration: underline;
+}
+
+.token.hr {
+  color: #9ca3af;
+}
+
+.token.important {
+  color: #b91c1c;
+  font-weight: 600;
 }
 
 /* Parquet table */
