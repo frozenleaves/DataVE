@@ -10,7 +10,7 @@ Update the version in all three places before tagging:
 - `src-tauri/Cargo.toml`
 - `src-tauri/tauri.conf.json`
 
-The current release is `0.1.2`.
+The current release is `0.1.3`.
 
 ## Windows x64
 
@@ -19,18 +19,18 @@ Run from the repository root:
 ```powershell
 pnpm install
 pnpm tauri build --bundles nsis
-.\scripts\package-windows-release.ps1 -Version 0.1.2
+.\scripts\package-windows-release.ps1 -Version 0.1.3
 ```
 
 Outputs:
 
 ```text
-release/v0.1.2/windows-x64/
+release/v0.1.3/windows-x64/
   DataVE.exe
-  DataVE_0.1.2_x64-setup.exe
-  DataVE_0.1.2_windows-x64-portable.zip
+  DataVE_0.1.3_x64-setup.exe
+  DataVE_0.1.3_windows-x64-portable.zip
   SHA256SUMS.txt
-  v0.1.2.md
+  v0.1.3.md
 ```
 
 `DataVE.exe` is the standalone Tauri executable. It requires the Microsoft
@@ -76,6 +76,6 @@ the CI artifacts after the tag build.
 ## Tagging
 
 ```powershell
-git tag -a v0.1.2 -m "DataVE v0.1.2"
-git push origin v0.1.2
+git tag -a v0.1.3 -m "DataVE v0.1.3"
+git push origin v0.1.3
 ```

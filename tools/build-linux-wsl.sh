@@ -23,7 +23,7 @@ if [ "${SKIP_PNPM_INSTALL:-0}" != "1" ]; then
 fi
 pnpm tauri build --bundles appimage,deb
 
-out=/mnt/f/DataVE/release/v0.1.2/linux-x64
+out=/mnt/f/DataVE/release/v0.1.3/linux-x64
 mkdir -p "$out"
 find src-tauri/target/release/bundle -type f \( -name '*.AppImage' -o -name '*.deb' \) -exec cp -v {} "$out/" \;
 
