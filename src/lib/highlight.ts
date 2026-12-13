@@ -92,6 +92,8 @@ const languageByExtension: Record<string, string> = {
   json: "json",
   jsonc: "json",
   json5: "json",
+  jsonl: "json",
+  ndjson: "json",
   md: "markdown",
   markdown: "markdown",
   mdx: "markdown",

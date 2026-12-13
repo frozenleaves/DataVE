@@ -13,6 +13,8 @@
 
 ### JSONL
 
+- Files up to 2 MiB open through the full-buffer text path for direct cursor
+  editing; larger files use the mmap engine below.
 - Read-only `mmap`.
 - Background newline scan using `memchr`.
 - Dense line offsets for normal files; sparse checkpoints for extreme line counts.

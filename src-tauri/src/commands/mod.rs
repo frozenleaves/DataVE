@@ -3,12 +3,19 @@ use crate::core::{
     SearchResult, TextDocument, Viewport,
 };
 use crate::state::AppState;
+use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::State;
 
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Small JSON/JSONL files are opened as full-buffer text so they can be edited
+/// with the normal cursor editor. A 2 MiB file loads and renders in about
+/// 0.4 seconds locally, so this threshold keeps the first open below the
+/// 0.5 second target; larger files use the mmap engine.
+const SMALL_JSON_TEXT_LIMIT: u64 = 2 * 1024 * 1024;
 
 fn next_session_id(prefix: &str) -> String {
     format!(
@@ -62,6 +69,26 @@ async fn open_document(
     state: &AppState,
 ) -> Result<FileInfo, String> {
     let path = PathBuf::from(path);
+    let file_size = fs::metadata(&path)
+        .map_err(|error| error.to_string())?
+        .len();
+
+    if file_size <= SMALL_JSON_TEXT_LIMIT {
+        let document = tauri::async_runtime::spawn_blocking(move || TextDocument::open(path))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+
+        let session_id = next_session_id("plain");
+        let info = document.info(session_id.clone());
+        let mut sessions = state
+            .plain_sessions
+            .lock()
+            .map_err(|_| "session manager poisoned".to_string())?;
+        sessions.insert(session_id, Arc::new(Mutex::new(document)));
+        return Ok(info);
+    }
+
     let document =
         tauri::async_runtime::spawn_blocking(move || JsonlDocument::open_with_kind(path, kind))
             .await

@@ -119,7 +119,10 @@ impl TextDocument {
         writer.get_ref().sync_all()?;
         drop(writer);
 
-        replace_with_retry(&temp_path, &target)?;
+        if let Err(error) = replace_with_retry(&temp_path, &target) {
+            let _ = fs::remove_file(&temp_path);
+            return Err(error);
+        }
 
         self.path = target.clone();
         self.file_size = self.content.len() as u64;

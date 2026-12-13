@@ -11,6 +11,8 @@ The current release implements the first complete product slice:
 - Typora-like minimal layout: menu bar, file sidebar, full-width editor
 - Multi-file sessions with per-file dirty state
 - Rust core using read-only memory mapping
+- Small JSON / JSONL files (≤ 2 MiB) open in the normal cursor-editable text editor
+- Larger JSON / JSONL files use the mmap virtualized line index and viewport
 - Background line-index construction for JSON and JSONL
 - Virtualized JSON / JSONL viewport with line numbers and syntax colors
 - Depth-limited JSON object/array folding with Rust-owned visual line mapping
@@ -59,6 +61,7 @@ Artifacts are written to `release/v0.1.3/`. Packaging and signing notes are in
 - Top menus: 文件 / 编辑 / 查找 (File / Edit / Find)
 - Left sidebar: open files with size, line count and dirty marker
 - Main pane: virtualized JSON / JSONL lines with line numbers and syntax colors
+- Small JSON / JSONL files switch to the normal cursor editor automatically
 - Custom virtual scrollbar for multi-million-line files, avoiding browser height limits
 - JSON fold arrows in the gutter collapse object/array ranges
 - Double-click a line to edit or delete it
@@ -152,6 +155,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --test parquet_bench -- --ignore
 - Line edits reject raw newline characters.
 - JSON editing is line-level; a virtual structural view for minified single-line JSON is not implemented yet.
 - JSON folding covers container depths up to 8 and is disabled while the document has unsaved edits.
+- The small JSON / JSONL threshold is 2 MiB; below it the normal text editor is used, above it the mmap engine is used.
+- Small JSON / JSONL files in text mode do not provide JSONL line validation, append-record or folding features.
 - Lines longer than 64 KiB are shown as truncated previews and are not inline-editable yet.
 - Parquet saves currently rewrite and re-encode the whole file; unmodified row-group byte passthrough is next.
 - The Parquet reader projects selected columns and caches decoded row-group batches in a fixed 64 MB LRU; filtering and page-level caching are next.

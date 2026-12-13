@@ -10,6 +10,9 @@ file list on the left, and a virtualized editor or table in the center.
 
 ### JSONL
 
+- Files up to 2 MiB are routed to the plain text editor for direct cursor
+  editing; larger files use the mmap/indexed viewport.
+
 - mmap-backed view; the file is never copied into the WebView.
 - Background line index.
 - Virtualized line rendering with line numbers and JSON syntax colors.
