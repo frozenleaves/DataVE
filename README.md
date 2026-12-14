@@ -38,7 +38,7 @@ Parquet 的过滤条件下推、未修改行组字节级透传和更细粒度缓
 
 ## 发布 v0.1.4
 
-发布页：<https://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.4>
+发布页：<https://github.com/frozenleaves/DataVE/releases/tag/v0.1.4>
 
 - Windows x64：`DataVE.exe`、NSIS 安装包、便携 ZIP
 - Linux x64：AppImage、DEB

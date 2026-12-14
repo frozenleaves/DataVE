@@ -1,6 +1,6 @@
 # Releasing DataVE
 
-Published releases: <https://git.lcx.ac.cn/frozenleaves/DataVE/releases>
+Published releases: <https://github.com/frozenleaves/DataVE/releases>
 
 ## Version source
 
@@ -64,12 +64,12 @@ pnpm tauri build --target x86_64-unknown-linux-gnu --bundles appimage,deb
 
 ## Native CI
 
-`.gitea/workflows/release.yml` builds Windows, macOS universal and Linux x64
+`.github/workflows/release.yml` builds Windows, macOS universal and Linux x64
 artifacts on native runners and uploads them as workflow artifacts. The runner
 must have Node, pnpm, Rust and the platform Tauri dependencies available (the
 workflow installs Linux packages explicitly).
 
-A Gitea release page and asset upload are intentionally not automated because
+A GitHub release page and asset upload are intentionally not automated because
 they require a repository token. Upload the files from `release/` (Windows) or
 the CI artifacts after the tag build.
 
