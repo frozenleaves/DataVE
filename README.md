@@ -27,6 +27,8 @@ DataVE 是一个跨平台、内存可控的大文件 JSON / JSONL / Parquet 查�
 - Markdown 标题、粗体、斜体、删除线、行内代码、代码块、链接、列表、引用等语法着色
 - Markdown 源码 / 预览 / 左右对照三种视图，编辑实时同步预览
 - 未闭合代码块、临时语法错误不会让整个预览失效；渲染异常时保留上一次可用内容
+- 支持新建空白文件，首次保存时由用户选择路径
+- 新建文件默认保存目录为最近打开文件所在目录
 - 支持把文件直接拖拽到窗口中打开，支持多文件拖拽
 - 左侧文件列表宽度可拖拽调整
 - 下方记录 / 单元格编辑区高度可拖拽调整
@@ -34,21 +36,22 @@ DataVE 是一个跨平台、内存可控的大文件 JSON / JSONL / Parquet 查�
 
 Parquet 的过滤条件下推、未修改行组字节级透传和更细粒度缓存是后续优化方向。
 
-## 发布 v0.1.3
+## 发布 v0.1.4
 
-发布页：<https://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.3>
+发布页：<https://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.4>
 
 - Windows x64：`DataVE.exe`、NSIS 安装包、便携 ZIP
 - Linux x64：AppImage、DEB
-- 新增文件拖拽打开、Prism 源代码着色、Markdown 着色和文本编辑行号
-- 左侧文件列表宽度、下方编辑区高度可拖拽调整
+- 新增 Markdown 源码 / 预览 / 左右对照视图，编辑实时同步
+- 新增新建文件功能，首次保存时选择路径，默认使用最近打开文件目录
+- 小 JSON / JSONL（≤ 2 MiB）自动使用普通文本编辑器
 - 本版本不包含 macOS 包；Apple Silicon 用户可继续使用 v0.1.1 的 DMG
 
-产物默认输出到 `release/v0.1.3/`。打包和签名说明见 [docs/releasing.md](docs/releasing.md)。
+产物默认输出到 `release/v0.1.4/`。打包和签名说明见 [docs/releasing.md](docs/releasing.md)。
 
 ## 界面
 
-- 顶部只有 `文件 / 编辑 / 查找`
+- 顶部只有 `文件 / 编辑 / 查找`，`文件` 菜单中提供 `新建文件`（Ctrl+N）
 - 左侧显示打开的文件、大小、行数和未保存标记
 - 主区域是虚拟化 JSON / JSONL 行视图，带行号和语法着色
 - 小 JSON / JSONL 自动进入普通文本编辑器，可直接移动光标编辑
@@ -141,6 +144,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --test parquet_bench -- --ignore
 - JSON 折叠深度最多 8 层，文档有未保存修改时暂时禁用
 - JSON / JSONL 小型文件阈值为 2 MiB；低于该值使用普通文本编辑器，超过后使用 mmap 引擎
 - 小 JSON / JSONL 的文本模式不提供原 JSONL 行校验、追加记录和折叠功能
+- 新建文件在首次保存前只存在于当前会话中；未保存关闭会丢失内容
 - 超过 64 KiB 的行只显示截断预览，暂不支持行内编辑
 - Parquet 保存目前会重写并重新编码整个文件；未修改行组字节级透传仍在后续计划中
 - Parquet 当前按列投影，并使用固定 64 MB 的 LRU 缓存；过滤和页级缓存仍在后续计划中

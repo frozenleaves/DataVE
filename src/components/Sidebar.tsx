@@ -92,7 +92,7 @@ export function Sidebar({
             className={`file-entry ${file.session_id === activeId ? "is-active" : ""}`}
             key={file.session_id}
             onClick={() => onSelect(file.session_id)}
-            title={file.path}
+            title={file.path || "未命名"}
             role="button"
             tabIndex={0}
             onKeyDown={(event) => {
@@ -104,7 +104,7 @@ export function Sidebar({
           >
             <div className="file-entry-copy">
               <div className="file-entry-name">
-                <span>{filePathName(file.path)}</span>
+                <span>{file.path ? filePathName(file.path) : "未命名"}</span>
                 {file.dirty && <span className="dirty-dot" aria-label="已修改" />}
               </div>
               <div className="file-entry-meta">
@@ -121,7 +121,7 @@ export function Sidebar({
               type="button"
               className="file-entry-close"
               title="关闭文件"
-              aria-label={`关闭 ${filePathName(file.path)}`}
+              aria-label={`关闭 ${file.path ? filePathName(file.path) : "未命名"}`}
               onClick={(event) => {
                 event.stopPropagation();
                 onClose(file.session_id);

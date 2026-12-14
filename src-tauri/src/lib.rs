@@ -14,6 +14,7 @@ pub fn run() {
             commands::open_jsonl,
             commands::open_json,
             commands::open_text,
+            commands::create_text,
             commands::open_parquet,
             commands::get_text_content,
             commands::save_text,

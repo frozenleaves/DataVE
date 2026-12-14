@@ -106,6 +106,29 @@ async fn open_document(
 }
 
 #[tauri::command]
+pub async fn create_text(
+    path: String,
+    content: String,
+    state: State<'_, AppState>,
+) -> Result<FileInfo, String> {
+    let path = PathBuf::from(path);
+    let document =
+        tauri::async_runtime::spawn_blocking(move || TextDocument::create(path, content))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+
+    let session_id = next_session_id("plain");
+    let info = document.info(session_id.clone());
+    let mut sessions = state
+        .plain_sessions
+        .lock()
+        .map_err(|_| "session manager poisoned".to_string())?;
+    sessions.insert(session_id, Arc::new(Mutex::new(document)));
+    Ok(info)
+}
+
+#[tauri::command]
 pub async fn open_parquet(path: String, state: State<'_, AppState>) -> Result<FileInfo, String> {
     let path = PathBuf::from(path);
     let document = tauri::async_runtime::spawn_blocking(move || ParquetDocument::open(path))

@@ -52,6 +52,22 @@ impl TextDocument {
         })
     }
 
+    pub fn create(path: PathBuf, content: String) -> Result<Self, TextCoreError> {
+        if content.len() as u64 > MAX_TEXT_BYTES {
+            return Err(TextCoreError::TooLarge(content.len() as u64));
+        }
+
+        let mut document = Self {
+            path: PathBuf::new(),
+            file_size: content.len() as u64,
+            content,
+            version: 1,
+            dirty: true,
+        };
+        document.save(Some(path))?;
+        Ok(document)
+    }
+
     pub fn info(&self, session_id: String) -> FileInfo {
         let lines = self.content.lines().count() as u64;
         FileInfo {
@@ -176,6 +192,17 @@ mod tests {
         assert_eq!(result.path, path.to_string_lossy());
         assert_eq!(fs::read_to_string(&path).unwrap(), "print('updated')\n");
         assert!(!document.info("text-1".into()).dirty);
+    }
+
+    #[test]
+    fn creates_a_new_text_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        let document = TextDocument::create(path.clone(), "new file\n".to_string()).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new file\n");
+        let info = document.info("plain-1".into());
+        assert_eq!(info.path, path.to_string_lossy());
+        assert!(!info.dirty);
     }
 
     #[test]

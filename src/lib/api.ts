@@ -23,6 +23,9 @@ export const openParquet = (path: string) =>
 export const getTextContent = (sessionId: string) =>
   invoke<string>("get_text_content", { sessionId });
 
+export const createText = (path: string, content: string) =>
+  invoke<FileInfo>("create_text", { path, content });
+
 export const saveText = (
   sessionId: string,
   content: string,

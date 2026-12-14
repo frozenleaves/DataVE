@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { documentDir, join } from "@tauri-apps/api/path";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { CellEditor } from "./components/CellEditor";
@@ -22,6 +23,7 @@ import { TextEditor } from "./components/TextEditor";
 import {
   appendLines,
   closeSession,
+  createText,
   deleteLine,
   editLine,
   editParquetCell,
@@ -71,6 +73,19 @@ function isJsonlDocument(path: string): boolean {
 
 function isParquetDocument(path: string): boolean {
   return path.toLowerCase().endsWith(".parquet");
+}
+
+function directoryOf(path: string): string {
+  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return index >= 0 ? path.slice(0, index) : "";
+}
+
+function joinDefaultPath(directory: string, fileName: string): string {
+  if (!directory) return fileName;
+  const separator = directory.includes("\\") ? "\\" : "/";
+  return directory.endsWith("/") || directory.endsWith("\\")
+    ? `${directory}${fileName}`
+    : `${directory}${separator}${fileName}`;
 }
 
 function isMarkdownDocument(path: string): boolean {
@@ -123,6 +138,9 @@ export default function App() {
   const viewportRef = useRef<Viewport | null>(null);
   const viewportRequestRef = useRef(0);
   const textRequestRef = useRef(0);
+  const lastDirectoryRef = useRef("");
+  const draftContentsRef = useRef<Record<string, string>>({});
+  const newFileCounterRef = useRef(0);
   const openPathsRef = useRef<(paths: string[]) => void>(() => undefined);
 
   const activeInfo =
@@ -245,7 +263,9 @@ export default function App() {
 
   useEffect(() => {
     const title = activeInfo
-      ? `${activeInfo.dirty ? "● " : ""}${filePathName(activeInfo.path)} - DataVE`
+      ? `${activeInfo.dirty ? "● " : ""}${
+          activeInfo.path ? filePathName(activeInfo.path) : "未命名"
+        } - DataVE`
       : "DataVE";
     void getCurrentWindow().setTitle(title).catch(() => undefined);
   }, [activeInfo?.dirty, activeInfo?.path]);
@@ -359,7 +379,12 @@ export default function App() {
 
     if (file?.format === "text") {
       setScrollToVisual(null);
-      void loadTextContent(sessionId);
+      if (file.path === "") {
+        setTextContent(draftContentsRef.current[sessionId] ?? "");
+        setLoading(false);
+      } else {
+        void loadTextContent(sessionId);
+      }
     } else {
       setScrollToVisual(lastLineRef.current[sessionId] ?? 1);
       void loadViewport(lastLineRef.current[sessionId] ?? 1, 120, sessionId);
@@ -380,6 +405,7 @@ export default function App() {
         );
         if (existing) {
           last = existing;
+          lastDirectoryRef.current = directoryOf(existing.path);
           continue;
         }
 
@@ -392,6 +418,7 @@ export default function App() {
               : await openText(path);
         filesRef.current = [...filesRef.current, info];
         setFiles((current) => [...current, info]);
+        lastDirectoryRef.current = directoryOf(path);
         last = info;
       }
 
@@ -409,6 +436,122 @@ export default function App() {
   openPathsRef.current = (paths) => {
     void openPaths(paths);
   };
+
+  function handleNewFile() {
+    newFileCounterRef.current += 1;
+    const sessionId = `new-${Date.now()}-${newFileCounterRef.current}`;
+    const info: FileInfo = {
+      session_id: sessionId,
+      path: "",
+      format: "text",
+      file_size: 0,
+      version: 1,
+      indexed_lines: 1,
+      total_lines: 1,
+      visual_lines: 1,
+      folds_ready: true,
+      index_complete: true,
+      index_progress: 1,
+      dirty: true,
+      undo_depth: 0,
+      redo_depth: 0,
+      cache_bytes: 0,
+      columns: null,
+      row_groups: null,
+    };
+    draftContentsRef.current[sessionId] = "";
+    filesRef.current = [...filesRef.current, info];
+    setFiles((current) => [...current, info]);
+    activateSession(sessionId);
+    setError(null);
+    setStatus("已新建文件，保存时选择路径");
+  }
+
+  async function saveNewFile() {
+    const info = activeInfo;
+    if (!info || info.path !== "" || info.format !== "text") return;
+    if (textContent === null) return;
+
+    let defaultPath = joinDefaultPath(
+      lastDirectoryRef.current,
+      "untitled.txt",
+    );
+    if (!lastDirectoryRef.current) {
+      try {
+        defaultPath = await join(await documentDir(), "untitled.txt");
+      } catch {
+        // Keep the relative fallback if the platform document directory is unavailable.
+      }
+    }
+    let target: string | null = null;
+    try {
+      target = await save({
+        defaultPath,
+        filters: [
+        {
+          name: "文本 / 源代码",
+          extensions: [
+            "txt",
+            "py",
+            "c",
+            "h",
+            "cpp",
+            "hpp",
+            "cc",
+            "rs",
+            "js",
+            "jsx",
+            "ts",
+            "tsx",
+            "md",
+            "markdown",
+            "toml",
+            "yaml",
+            "yml",
+            "ini",
+            "cfg",
+            "sh",
+            "ps1",
+            "html",
+            "css",
+            "sql",
+            "java",
+            "go",
+            "cs",
+          ],
+        },
+        { name: "JSON 文件", extensions: ["json"] },
+        { name: "JSONL 文件", extensions: ["jsonl", "ndjson"] },
+        { name: "所有文件", extensions: ["*"] },
+      ],
+      });
+    } catch (reason) {
+      setError(String(reason));
+      return;
+    }
+    if (!target || Array.isArray(target)) return;
+
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await createText(target, textContent);
+      const oldSessionId = info.session_id;
+      filesRef.current = filesRef.current.map((file) =>
+        file.session_id === oldSessionId ? created : file,
+      );
+      setFiles(filesRef.current);
+      delete draftContentsRef.current[oldSessionId];
+      lastDirectoryRef.current = directoryOf(created.path);
+      activeIdRef.current = created.session_id;
+      setActiveId(created.session_id);
+      setTextContent(textContent);
+      setStatus(`已保存 ${filePathName(created.path)}`);
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleOpen() {
     try {
@@ -503,7 +646,9 @@ export default function App() {
     if (!file) return;
     if (
       file.dirty &&
-      !window.confirm(`“${filePathName(file.path)}”有未保存的修改，仍要关闭吗？`)
+      !window.confirm(
+        `“${file.path ? filePathName(file.path) : "未命名"}”有未保存的修改，仍要关闭吗？`,
+      )
     ) {
       return;
     }
@@ -523,6 +668,7 @@ export default function App() {
     filesRef.current = remaining;
     setFiles(remaining);
     delete lastLineRef.current[sessionId];
+    delete draftContentsRef.current[sessionId];
 
     if (activeIdRef.current === sessionId) {
       const next = remaining[Math.min(index, remaining.length - 1)] ?? null;
@@ -580,8 +726,13 @@ export default function App() {
     const file = filesRef.current.find(
       (item) => item.session_id === activeIdRef.current,
     );
-    if (file && !file.dirty) {
-      updateFile({ ...file, dirty: true });
+    if (file) {
+      if (file.path === "") {
+        draftContentsRef.current[file.session_id] = value;
+      }
+      if (!file.dirty) {
+        updateFile({ ...file, dirty: true });
+      }
     }
   }
 
@@ -776,6 +927,11 @@ export default function App() {
     const isParquet = info.format === "parquet";
     const isText = info.format === "text";
 
+    if (isText && info.path === "") {
+      await saveNewFile();
+      return;
+    }
+
     setBusy(true);
     setError(null);
     try {
@@ -788,6 +944,7 @@ export default function App() {
         );
         const latest = await getSessionInfo(info.session_id);
         updateFile(latest);
+        lastDirectoryRef.current = directoryOf(result.path);
         setStatus(`已保存 ${filePathName(result.path)}`);
         return;
       }
@@ -801,6 +958,7 @@ export default function App() {
         ? (parquetRows?.start_row ?? 1)
         : (viewport?.start_visual ?? 1);
       await loadViewport(start, 120, info.session_id);
+      lastDirectoryRef.current = directoryOf(result.path);
       setStatus(`已保存 ${filePathName(result.path)}`);
     } catch (reason) {
       setError(String(reason));
@@ -812,6 +970,10 @@ export default function App() {
   async function handleSaveAs() {
     const info = activeInfo;
     if (!info) return;
+    if (info.format === "text" && info.path === "") {
+      await saveNewFile();
+      return;
+    }
     try {
       const target = await save({
         defaultPath: info.path,
@@ -1089,7 +1251,10 @@ export default function App() {
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement;
 
-      if (modifier && event.key.toLowerCase() === "o") {
+      if (modifier && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        handleNewFile();
+      } else if (modifier && event.key.toLowerCase() === "o") {
         event.preventDefault();
         void handleOpen();
       } else if (modifier && event.key.toLowerCase() === "s") {
@@ -1179,6 +1344,13 @@ export default function App() {
     {
       label: "文件",
       items: [
+        {
+          label: "新建文件",
+          shortcut: "Ctrl+N",
+          onSelect: handleNewFile,
+          disabled: opening,
+        },
+        "separator",
         {
           label: "打开…",
           shortcut: "Ctrl+O",
@@ -1475,7 +1647,7 @@ export default function App() {
 
       <footer className="statusbar">
         <span className="status-path">
-          {activeInfo ? activeInfo.path : "未打开文件"}
+          {activeInfo ? activeInfo.path || "未命名" : "未打开文件"}
         </span>
         <span className="status-meta">
           {activeInfo

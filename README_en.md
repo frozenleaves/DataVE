@@ -33,6 +33,8 @@ The current release implements the first complete product slice:
 - Markdown source / preview / split views with live preview updates
 - Unclosed code fences and temporary syntax mistakes do not invalidate the
   preview; the last successful render is kept on unexpected errors
+- Create a new empty file; the save path is chosen by the user on first save
+- New files default to the directory of the most recently opened file
 - Drag files into the window to open them, including multiple files
 - Draggable sidebar width
 - Draggable height for the bottom record / cell editor panel
@@ -41,24 +43,25 @@ The current release implements the first complete product slice:
 Parquet predicate pushdown, untouched row-group byte passthrough and
 finer-grained caching are the next optimization milestones.
 
-## Release v0.1.3
+## Release v0.1.4
 
-Release page: <https://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.3>
+Release page: <https://git.lcx.ac.cn/frozenleaves/DataVE/releases/tag/v0.1.4>
 
 - Windows x64: `DataVE.exe`, NSIS installer and portable ZIP
 - Linux x64: AppImage and DEB
-- Adds file drag-and-drop opening, Prism source highlighting, Markdown
-  highlighting and text-editor line numbers
-- Draggable sidebar width and bottom editor panel height
+- Adds Markdown source / preview / split views with live preview updates
+- Adds New File; the first save asks for a path and defaults to the most
+  recently opened file's directory
+- Small JSON / JSONL files (≤ 2 MiB) open in the normal text editor
 - No macOS artifact in this release; Apple Silicon users can keep the v0.1.1
   DMG
 
-Artifacts are written to `release/v0.1.3/`. Packaging and signing notes are in
+Artifacts are written to `release/v0.1.4/`. Packaging and signing notes are in
 [docs/releasing.md](docs/releasing.md).
 
 ## UI
 
-- Top menus: 文件 / 编辑 / 查找 (File / Edit / Find)
+- Top menus: 文件 / 编辑 / 查找 (File / Edit / Find); the File menu contains New File (Ctrl+N)
 - Left sidebar: open files with size, line count and dirty marker
 - Main pane: virtualized JSON / JSONL lines with line numbers and syntax colors
 - Small JSON / JSONL files switch to the normal cursor editor automatically
@@ -157,6 +160,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --test parquet_bench -- --ignore
 - JSON folding covers container depths up to 8 and is disabled while the document has unsaved edits.
 - The small JSON / JSONL threshold is 2 MiB; below it the normal text editor is used, above it the mmap engine is used.
 - Small JSON / JSONL files in text mode do not provide JSONL line validation, append-record or folding features.
+- A new file exists only in the current session until its first save; closing it without saving loses its content.
 - Lines longer than 64 KiB are shown as truncated previews and are not inline-editable yet.
 - Parquet saves currently rewrite and re-encode the whole file; unmodified row-group byte passthrough is next.
 - The Parquet reader projects selected columns and caches decoded row-group batches in a fixed 64 MB LRU; filtering and page-level caching are next.
