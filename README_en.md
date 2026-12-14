@@ -33,6 +33,8 @@ The current release implements the first complete product slice:
 - Markdown source / preview / split views with live preview updates
 - Unclosed code fences and temporary syntax mistakes do not invalidate the
   preview; the last successful render is kept on unexpected errors
+- Supports files passed by Windows Explorer's "Open with DataVE" command
+- A running instance receives new open requests instead of starting another window
 - Create a new empty file; the save path is chosen by the user on first save
 - New files default to the directory of the most recently opened file
 - Drag files into the window to open them, including multiple files

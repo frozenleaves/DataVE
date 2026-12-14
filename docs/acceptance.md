@@ -45,6 +45,8 @@ file list on the left, and a virtualized editor or table in the center.
 - `Ctrl+S` saves the full buffer through a temporary file and atomic replace.
 - Prism syntax highlighting is selected from the file extension, including
   Markdown headings, emphasis, code, links, lists and quotes.
+- Command-line file paths from Explorer's "Open with DataVE" are opened at
+  startup; a second launch forwards the path to the existing instance.
 - New File (Ctrl+N) creates an in-memory draft; the first save asks for a path,
   defaulting to the directory of the most recently opened file.
 - Files can be dropped onto the window; multiple dropped paths are opened.
@@ -81,7 +83,7 @@ file list on the left, and a virtualized editor or table in the center.
 
 ## Verification
 
-- `cargo test`: 14 tests pass.
+- `cargo test`: 15 tests pass.
 - `cargo clippy --all-targets -- -D warnings`: pass.
 - `cargo fmt --check`: pass.
 - `pnpm build`: pass.

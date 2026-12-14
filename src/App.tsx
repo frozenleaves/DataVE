@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { documentDir, join } from "@tauri-apps/api/path";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -28,6 +29,7 @@ import {
   editLine,
   editParquetCell,
   getSessionInfo,
+  getStartupPaths,
   getTextContent,
   openJson,
   openJsonl,
@@ -252,6 +254,38 @@ export default function App() {
     },
     [loadViewport],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+
+    void getStartupPaths()
+      .then((paths) => {
+        if (!cancelled && paths.length > 0) {
+          openPathsRef.current(paths);
+        }
+      })
+      .catch(() => undefined);
+
+    void listen<string[]>("datave-open-paths", (event) => {
+      if (event.payload.length > 0) {
+        openPathsRef.current(event.payload);
+      }
+    })
+      .then((stop) => {
+        if (cancelled) {
+          stop();
+        } else {
+          unlisten = stop;
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
     activeIdRef.current = activeId;

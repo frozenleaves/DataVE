@@ -8,6 +8,8 @@ import type {
   Viewport,
 } from "./types";
 
+export const getStartupPaths = () => invoke<string[]>("get_startup_paths");
+
 export const openJsonl = (path: string) =>
   invoke<FileInfo>("open_jsonl", { path });
 
