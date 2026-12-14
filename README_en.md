@@ -45,20 +45,19 @@ The current release implements the first complete product slice:
 Parquet predicate pushdown, untouched row-group byte passthrough and
 finer-grained caching are the next optimization milestones.
 
-## Release v0.1.4
+## Release v0.1.5
 
-Release page: <https://github.com/frozenleaves/DataVE/releases/tag/v0.1.4>
+Release page: <https://github.com/frozenleaves/DataVE/releases/tag/v0.1.5>
 
 - Windows x64: `DataVE.exe`, NSIS installer and portable ZIP
 - Linux x64: AppImage and DEB
-- Adds Markdown source / preview / split views with live preview updates
-- Adds New File; the first save asks for a path and defaults to the most
-  recently opened file's directory
-- Small JSON / JSONL files (≤ 2 MiB) open in the normal text editor
+- Fixes Windows Explorer "Open with DataVE" only starting the app
+- A running DataVE now receives the file path from a second launch and the
+  extra process exits
 - No macOS artifact in this release; Apple Silicon users can keep the v0.1.1
   DMG
 
-Artifacts are written to `release/v0.1.4/`. Packaging and signing notes are in
+Artifacts are written to `release/v0.1.5/`. Packaging and signing notes are in
 [docs/releasing.md](docs/releasing.md).
 
 ## UI

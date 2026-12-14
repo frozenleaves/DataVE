@@ -38,18 +38,17 @@ DataVE 是一个跨平台、内存可控的大文件 JSON / JSONL / Parquet 查�
 
 Parquet 的过滤条件下推、未修改行组字节级透传和更细粒度缓存是后续优化方向。
 
-## 发布 v0.1.4
+## 发布 v0.1.5
 
-发布页：<https://github.com/frozenleaves/DataVE/releases/tag/v0.1.4>
+发布页：<https://github.com/frozenleaves/DataVE/releases/tag/v0.1.5>
 
 - Windows x64：`DataVE.exe`、NSIS 安装包、便携 ZIP
 - Linux x64：AppImage、DEB
-- 新增 Markdown 源码 / 预览 / 左右对照视图，编辑实时同步
-- 新增新建文件功能，首次保存时选择路径，默认使用最近打开文件目录
-- 小 JSON / JSONL（≤ 2 MiB）自动使用普通文本编辑器
+- 修复资源管理器右键“以 DataVE 打开”只启动软件、不打开文件的问题
+- 已运行的 DataVE 会接收第二次启动传入的文件，并退出多余进程
 - 本版本不包含 macOS 包；Apple Silicon 用户可继续使用 v0.1.1 的 DMG
 
-产物默认输出到 `release/v0.1.4/`。打包和签名说明见 [docs/releasing.md](docs/releasing.md)。
+产物默认输出到 `release/v0.1.5/`。打包和签名说明见 [docs/releasing.md](docs/releasing.md)。
 
 ## 界面
 
