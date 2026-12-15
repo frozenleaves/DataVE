@@ -2,141 +2,142 @@
 
 [简体中文](README.md) | [English](README_en.md)
 
-DataVE is a cross-platform, memory-bounded viewer/editor for large JSON,
-JSONL and Parquet files.
+DataVE is a cross-platform desktop viewer and editor for large files. It keeps JSON/JSONL, Parquet, plain text, source code and Markdown in one minimal interface. File content stays in Rust or on disk while the WebView receives only the visible window, so files far larger than a comfortable browser buffer remain responsive to open, search and edit.
 
-The current release implements the first complete product slice:
+Latest version: [v0.1.5](https://github.com/frozenleaves/DataVE/releases/tag/v0.1.5)  
+Downloads: [GitHub Releases](https://github.com/frozenleaves/DataVE/releases)
 
-- Tauri 2 desktop shell with a React + TypeScript UI
-- Typora-like minimal layout: menu bar, file sidebar, full-width editor
-- Multi-file sessions with per-file dirty state
-- Rust core using read-only memory mapping
-- Small JSON / JSONL files (≤ 2 MiB) open in the normal cursor-editable text editor
-- Larger JSON / JSONL files use the mmap virtualized line index and viewport
-- Background line-index construction for JSON and JSONL
-- Virtualized JSON / JSONL viewport with line numbers and syntax colors
-- Depth-limited JSON object/array folding with Rust-owned visual line mapping
-- Streaming full-file search with result navigation
-- Line edit/delete for JSON and JSONL; append for JSONL
-- Streaming save to a temporary file followed by atomic replacement
-- Parquet table view with footer, schema and row-group metadata loading
-- Parquet virtual table with row-group navigation
-- Parquet column projection, column picker and draggable column widths
-- Bounded 64 MB LRU cache for decoded row-group batches
-- Parquet cell edit overlay with undo/redo and streaming rewrite save
-- Plain text / source editor: UTF-8, cursor editing, Tab indentation,
-  virtualized line numbers and `Ctrl+S` atomic save
-- Prism syntax highlighting for Python, C/C++, Rust, JS/TS, JSON, Shell, SQL,
-  Java, Go, C#, TOML, YAML, CSS and more
-- Markdown highlighting for headings, bold, italic, strikethrough, inline code,
-  fenced code, links, lists and blockquotes
-- Markdown source / preview / split views with live preview updates
-- Unclosed code fences and temporary syntax mistakes do not invalidate the
-  preview; the last successful render is kept on unexpected errors
-- Supports files passed by Windows Explorer's "Open with DataVE" command
-- A running instance receives new open requests instead of starting another window
-- Create a new empty file; the save path is chosen by the user on first save
-- New files default to the directory of the most recently opened file
-- Drag files into the window to open them, including multiple files
-- Draggable sidebar width
-- Draggable height for the bottom record / cell editor panel
-- Atomic replacement for JSON, JSONL, Parquet and text saves
+## Screenshots
 
-Parquet predicate pushdown, untouched row-group byte passthrough and
-finer-grained caching are the next optimization milestones.
+| Large JSONL | Markdown source / preview |
+| --- | --- |
+| ![1 GB JSONL virtualized view](docs/screenshots/jsonl.jpg) | ![Markdown split view](docs/screenshots/markdown.jpg) |
+| A 1 GB, 6,225,008-line file: virtual scrolling, line numbers and JSON syntax colors; multiple open files in the sidebar. | Source on the left, live rendered preview on the right; headings, emphasis, quotes, lists, tables and code blocks update together. |
 
-## Release v0.1.5
+| Source-code editor | Parquet table |
+| --- | --- |
+| ![Python source editor](docs/screenshots/python.jpg) | ![Parquet table and cell inspector](docs/screenshots/parquet.jpg) |
+| Cursor editing, virtualized line numbers and Prism syntax highlighting; Tab indentation and native undo/redo. | Schema headers, column projection, draggable widths and row-group navigation; click a cell to inspect, copy or edit its full value. |
 
-Release page: <https://github.com/frozenleaves/DataVE/releases/tag/v0.1.5>
+## Measured performance
 
-- Windows x64: `DataVE.exe`, NSIS installer and portable ZIP
-- Linux x64: AppImage and DEB
-- Fixes Windows Explorer "Open with DataVE" only starting the app
-- A running DataVE now receives the file path from a second launch and the
-  extra process exits
-- No macOS artifact in this release; Apple Silicon users can keep the v0.1.1
-  DMG
+> These are observations from the development machine on its local SSD/exFAT volume, not guarantees on other machines.  
+> “Open” means metadata loading and a responsive window; “first viewport” means the first visible line/row range. Full indexing and decoding happen in the background.
 
-Artifacts are written to `release/v0.1.5/`. Packaging and signing notes are in
-[docs/releasing.md](docs/releasing.md).
+### Test environment
 
-## UI
+| Item | Configuration |
+| --- | --- |
+| OS | Windows 11 Pro, version 10.0.26200, x64 |
+| CPU | AMD Ryzen 9 9900X, 12 cores / 24 threads |
+| Memory | 31.1 GiB |
+| Data volume | F:, exFAT |
+| Runtime | WebView2 158.0.4370.61 |
+| Build tools | Rust 1.100.1, Tauri 2.13.0, Node.js 26.14.0, pnpm 12.26.0 |
 
-- Top menus: 文件 / 编辑 / 查找 (File / Edit / Find); the File menu contains New File (Ctrl+N)
-- Left sidebar: open files with size, line count and dirty marker
-- Main pane: virtualized JSON / JSONL lines with line numbers and syntax colors
-- Small JSON / JSONL files switch to the normal cursor editor automatically
-- Custom virtual scrollbar for multi-million-line files, avoiding browser height limits
-- JSON fold arrows in the gutter collapse object/array ranges
-- Double-click a line to edit or delete it
-- TXT, Python, C/C++, Rust, JS/TS, Markdown and other source files open in a
-  normal cursor-editable text editor
-- The text editor has a virtualized line-number gutter that follows vertical
-  scrolling
-- Source highlighting is selected from the file extension; Markdown syntax is
-  highlighted too
-- Markdown files expose `源码 / 预览 / 对照` (Source / Preview / Split) at
-  the top right; split view renders the preview live while editing on the left
-- Dragging files over the window shows a drop overlay; releasing opens them
-- The sidebar and bottom editor panel have drag handles for resizing
-- Parquet files open as a virtualized table with schema type headers
-- The `列` (Columns) control selects which Parquet columns are decoded and displayed
-- Parquet column widths are draggable
-- Click a Parquet cell to inspect its full content; copy or edit from the inspector
-- The `行组` (Row groups) control jumps to any Parquet row group and shows its size
-- Double-click a Parquet cell to edit it; blank input means `null`
-- The Parquet status line reports the current row-group cache size
-- `Ctrl+F` opens the find bar; `F3` / `Shift+F3` moves between hits
+### Results
 
-## Architecture
+| Scenario | Data size | Result |
+| --- | --- | --- |
+| Large JSONL first open | 1 GB, 6,225,008 lines | open 0 ms, first viewport 32 ms, full line index 1.82 s |
+| Parquet first open | 1.09 GB, 12,000,000 rows, 184 row groups | open 4 ms, first viewport 56 ms |
+| Parquet middle jump | Same file | 29 ms |
+| Repeat read of the same Parquet region | Same file | 0 ms (row-group cache hit) |
+| Parquet jump to end | Same file | 10 ms, cache usage 15.5 MB |
+| Small JSONL opens in text editor | 2.0 MB, 32,796 lines | about 415 ms |
+
+The plain-text threshold for JSON/JSONL is **2 MiB**; above it DataVE automatically uses the mmap virtualized engine.
+
+## Supported
+
+### Formats
+
+| Format | Capabilities |
+| --- | --- |
+| JSONL | mmap for large files, background line index, virtualized rows, search, line edit/delete/append, undo/redo, atomic save |
+| JSON single document | Line-level view/edit, background fold index, object/array folding, search reveal; small files can use the normal text editor |
+| Parquet | Footer/schema/row-group metadata, column projection, virtual table, row-group navigation, draggable widths, cell inspector/copy/edit, undo/redo, atomic save |
+| Text / source | Cursor editing, virtualized line numbers, Tab indentation, native undo/redo, UTF-8 atomic save |
+| Markdown | Source / preview / split views, live rendering, headings/emphasis/quotes/lists/tables/code fences, unclosed-fence hints, DOMPurify sanitization |
+
+### Editor and desktop UI
+
+- Typora-like minimal layout: `文件 / 编辑 / 查找` at the top, file list on the left, full-width workspace in the center.
+- Multi-file sessions with independent dirty state, path and edit content.
+- Drag files onto the window; multiple files are supported.
+- New File (`Ctrl+N`): choose the path on first save; defaults to the most recently opened file's directory.
+- Explorer "Open with DataVE": command-line paths open the file; a running instance receives the path instead of starting another window.
+- Draggable sidebar width and bottom record/cell editor height, persisted between launches.
+- Click a Parquet cell for an inspector with full content, copy and edit; double-click edits directly.
+- Markdown split view updates the preview while typing.
+- Custom virtual scrollbar avoids the browser's native scroll-height limit.
+- Streaming full-file search for JSON / JSONL.
+- JSON / JSONL / Parquet / text saves use a temporary file plus atomic replacement.
+- Prism syntax highlighting for Python, C/C++, Rust, JS/TS/JSX/TSX, JSON/JSONC, Shell/Bash, PowerShell, SQL, Java, Go, C#, TOML, YAML, INI, HTML/XML, CSS/SCSS/LESS and more.
+- Markdown code fences use Prism highlighting inside the preview.
+
+## Upcoming
+
+| Plan | Goal |
+| --- | --- |
+| Parquet filtering | Conditional filters and predicate pushdown to avoid decoding irrelevant row groups |
+| Parquet row-group passthrough | Copy compressed bytes of untouched row groups during save instead of re-encoding the whole file |
+| Minified JSON view | Virtual structural view and collapsible tree for single-line JSON |
+| Text editor enhancements | Longer highlighting/preview range, in-text search and more language extensions |
+| macOS builds | Universal binary, signing and notarization |
+
+## Not supported yet
+
+| Limitation | Details |
+| --- | --- |
+| Text editor size | UTF-8 only, maximum 32 MiB |
+| Syntax highlighting / Markdown preview | Enabled up to 300,000 characters; larger files remain editable as plain text |
+| Small JSON / JSONL text mode | No JSONL line validation, append-record or folding; those remain on the mmap path |
+| JSON folding | Maximum depth 8; temporarily disabled while the file has unsaved edits |
+| Parquet save | Currently rewrites and re-encodes the entire file |
+| Parquet nested columns | Nested/list columns are not editable |
+| Parquet cache | Fixed 64 MB budget for now |
+| macOS | v0.1.5 has no macOS package; Apple Silicon users can keep the v0.1.1 arm64 DMG. Intel/universal builds are not provided |
+| Binary signing | Windows/Linux builds are unsigned; Windows SmartScreen may warn about an unknown publisher |
+| New files | Live only in the current session until first save; closing without saving loses content |
+
+## Technical overview
+
+DataVE uses a **Tauri 2** desktop shell, a **React + TypeScript + Vite** UI, and a **Rust** core for data processing, indexing, Parquet reading and saving. The WebView never receives the whole file; it receives only visible rows, line ranges or cells.
 
 ```text
 WebView (React)
-  └─ virtualized viewport / editing UI
+  └─ virtualized viewport / editor / Parquet table
         │ typed Tauri commands
 Rust core
   ├─ mmap-backed JSON / JSONL document
   ├─ background line + fold index
   ├─ Rust-owned collapsed ranges and visual line mapping
-  ├─ edit overlay + undo/redo
-  ├─ viewport queries
+  ├─ edit overlay + undo / redo
+  ├─ viewport queries and streaming search
   ├─ Parquet footer / schema / row-group index
-  ├─ Parquet cell overlay + undo/redo
-  ├─ plain text / source sessions
-  └─ streaming atomic save
+  ├─ Arrow column projection + 64 MB row-group LRU
+  ├─ Parquet cell overlay + rewrite save
+  ├─ text / source sessions
+  └─ temporary file + fsync + atomic replace
 ```
 
-The UI never receives the whole file. Rust returns only the visible line/row
-range.
+### Key implementation
 
-## Prerequisites
+- **Rust core**: JSON/JSONL uses read-only mmap and background newline scanning; Parquet uses Arrow/Parquet 60 for schema, row groups and column projection.
+- **Virtualization**: JSONL and Parquet rows query only the visible range. The custom scrollbar stores position as a JS number, bypassing the browser's DOM height limit.
+- **Editing model**: JSON/JSONL uses line overlays and appended records; Parquet uses a copy-on-write cell overlay; text files use a normal textarea.
+- **Save safety**: every format writes a same-directory temporary file, flushes and fsyncs it, then atomically replaces the target. Text saves retry transient Windows sharing errors.
+- **Markdown**: `marked` parses GFM, Prism highlights code fences and DOMPurify sanitizes preview HTML; failed renders keep the last successful preview.
+- **Single instance**: `tauri-plugin-single-instance` forwards file paths from a second launch to the existing window.
+- **Build settings**: Rust 1.100.1; the release profile enables LTO, a single codegen unit and strip.
 
-- Rust stable (64-bit)
-- Node.js LTS
-- pnpm
-- Tauri 2 platform prerequisites:
-  - Windows: WebView2
-  - macOS: Xcode command line tools
-  - Linux: WebKitGTK 4.1 and related system libraries
-
-## Development
+### Build and run
 
 ```powershell
 pnpm install
 pnpm tauri dev
 ```
-
-The repository includes exFAT-safe pnpm settings (`nodeLinker: hoisted`)
-because the development drive does not support symlinks.
-
-## Measured locally
-
-These are development-machine observations, not guarantees:
-
-- 1 GB JSONL, 6,225,008 lines: open 0 ms, first viewport 32 ms, full line index 1.82 s.
-- 1 GB Parquet, 12,000,000 rows, 184 row groups: open 4 ms, first viewport 56 ms, middle jump 29 ms, cached repeat 0 ms, last jump 10 ms, row-group cache 15.5 MB.
-
-## Checks
 
 ```powershell
 pnpm build
@@ -144,7 +145,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
-Large-file benchmark harnesses are ignored by default:
+Large-file benchmarks are ignored by default:
 
 ```powershell
 $env:DATAVE_BENCH_FILE='F:\DataVE\testdata\bench-1gb.jsonl'
@@ -154,22 +155,8 @@ $env:DATAVE_BENCH_PARQUET='F:\DataVE\testdata\bench-1gb.parquet'
 cargo test --manifest-path src-tauri/Cargo.toml --test parquet_bench -- --ignored --nocapture
 ```
 
-## Current limitations
+Design and release documents:
 
-- Line edits reject raw newline characters.
-- JSON editing is line-level; a virtual structural view for minified single-line JSON is not implemented yet.
-- JSON folding covers container depths up to 8 and is disabled while the document has unsaved edits.
-- The small JSON / JSONL threshold is 2 MiB; below it the normal text editor is used, above it the mmap engine is used.
-- Small JSON / JSONL files in text mode do not provide JSONL line validation, append-record or folding features.
-- A new file exists only in the current session until its first save; closing it without saving loses its content.
-- Lines longer than 64 KiB are shown as truncated previews and are not inline-editable yet.
-- Parquet saves currently rewrite and re-encode the whole file; unmodified row-group byte passthrough is next.
-- The Parquet reader projects selected columns and caches decoded row-group batches in a fixed 64 MB LRU; filtering and page-level caching are next.
-- Parquet editing supports scalar cast-compatible column types; nested/list columns are not editable yet.
-- The plain text / source editor currently accepts UTF-8 files up to 32 MiB; larger files are rejected.
-- Syntax highlighting is enabled up to 300,000 characters; larger files remain editable as plain text.
-- Markdown preview is also limited to 300,000 characters; preview HTML is sanitized with DOMPurify.
-
-See [docs/architecture.md](docs/architecture.md) for the target design and
-[docs/acceptance.md](docs/acceptance.md) for the delivered scope and known
-limitations.
+- [Architecture](docs/architecture.md)
+- [Acceptance notes](docs/acceptance.md)
+- [Release and packaging](docs/releasing.md)
